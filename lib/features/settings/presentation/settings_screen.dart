@@ -247,12 +247,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   String _statusLabel(ServiceStatus status) => switch (status) {
         ServiceStatus.connected => 'متصل',
+        ServiceStatus.configured => 'مُفعّل في البناء (لم يُتحقق من نشره)',
         ServiceStatus.error => 'خطأ في الاتصال',
         ServiceStatus.unavailable => 'غير مفعّل',
       };
 
   String _statusTone(ServiceStatus status) => switch (status) {
         ServiceStatus.connected => 'ok',
+        ServiceStatus.configured => 'warn',
         ServiceStatus.error => 'error',
         ServiceStatus.unavailable => 'off',
       };

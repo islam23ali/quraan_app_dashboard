@@ -8,7 +8,7 @@ import '../config/dashboard_config.dart';
 import '../../firebase_options.dart';
 
 /// حالة خدمات Firebase المعروضة في شاشة الإعدادات (دون أي بيانات حساسة).
-enum ServiceStatus { connected, error, unavailable }
+enum ServiceStatus { connected, configured, error, unavailable }
 
 class FirebaseService {
   FirebaseService._();
@@ -31,7 +31,8 @@ class FirebaseService {
   static FirebaseDatabase get database => FirebaseDatabase.instance;
   static FirebaseAnalytics get analytics => FirebaseAnalytics.instance;
 
-  /// فحص فعلي لكل خدمة عند فتح شاشة «إعدادات الاتصال».
+  /// فحص فعلي للخدمات المُستخدمة فقط عند فتح شاشة «إعدادات الاتصال».
+  /// لا يُعرض كـ «خطأ» ما لم يُهيّأ أصلاً (مثل RTDB عند استخدام Firestore).
   static Future<Map<String, ServiceStatus>> probeServices() async {
     final result = <String, ServiceStatus>{
       'Firebase Core': _initialized ? ServiceStatus.connected : ServiceStatus.error,
@@ -39,30 +40,30 @@ class FirebaseService {
       'Cloud Firestore': ServiceStatus.unavailable,
       'Realtime Database': ServiceStatus.unavailable,
       'Analytics': ServiceStatus.unavailable,
+      // مُعدّ في البناء فقط؛ نجاح الإرسال لا يُؤكّد إلا من استجابة الـ Function.
       'Notification Backend': DashboardConfig.notificationBackendReady
-          ? ServiceStatus.connected
+          ? ServiceStatus.configured
           : ServiceStatus.unavailable,
     };
 
-    try {
-      // قراءة خفيفة لا تعتمد على صلاحيات الكتابة.
-      await firestore
-          .collection(DashboardConfig.dashboardSettingsCollection)
-          .doc(DashboardConfig.dashboardSettingsDocument)
-          .get(const GetOptions(source: Source.server));
-      result['Cloud Firestore'] = ServiceStatus.connected;
-    } catch (_) {
-      result['Cloud Firestore'] = ServiceStatus.error;
-    }
-
-    try {
-      await database
-          .ref(DashboardConfig.appConfigRtdbPath)
-          .limitToFirst(1)
-          .get();
-      result['Realtime Database'] = ServiceStatus.connected;
-    } catch (_) {
-      result['Realtime Database'] = ServiceStatus.error;
+    if (DashboardConfig.useRealtimeConfig) {
+      try {
+        await database.ref(DashboardConfig.appConfigRtdbPath).limitToFirst(1).get();
+        result['Realtime Database'] = ServiceStatus.connected;
+      } catch (_) {
+        result['Realtime Database'] = ServiceStatus.error;
+      }
+    } else {
+      try {
+        // قراءة عامة وفق القواعد المقترحة، لا تتطلب تسجيل أدمن.
+        await firestore
+            .collection(DashboardConfig.appConfigCollection)
+            .doc(DashboardConfig.appConfigDocument)
+            .get(const GetOptions(source: Source.server));
+        result['Cloud Firestore'] = ServiceStatus.connected;
+      } catch (_) {
+        result['Cloud Firestore'] = ServiceStatus.error;
+      }
     }
 
     try {
@@ -73,7 +74,7 @@ class FirebaseService {
     }
 
     try {
-      // authStateChanges يبثّ حالة المستخدم دون أي طلب شبكة حساس.
+      // يؤكد تهيئة مزوّد المصادقة دون كشف بيانات الجلسة.
       await auth.authStateChanges().first;
       result['Authentication'] = ServiceStatus.connected;
     } catch (_) {

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -131,6 +132,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final errors = draft.validate();
     if (errors.isNotEmpty) {
       _notify(errors.join('\n'));
+      return;
+    }
+    if (!DashboardConfig.defaultTopics.contains(draft.topic.trim())) {
+      _notify(
+        'الإرسال متاح حالياً للمواضيع الثلاثة فقط: all_users, android_users, ios_users. '
+        'الموضوع المخصّص يتطلب اشتراك تطبيق الموبايل فيه ودعمه في Backend أولاً.',
+      );
       return;
     }
     setState(() => _sending = true);
@@ -290,6 +298,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           TextFormField(
             controller: _topicController,
             enabled: enabled,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9._-]')),
+            ],
             decoration: const InputDecoration(
               labelText: 'الموضوع (Topic) *',
               helperText: 'أحرف إنجليزية وأرقام و . _ - فقط',

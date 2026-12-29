@@ -56,9 +56,12 @@ flutterfire configure --project=quraan-app-18d92 --platforms=web --out=lib/fireb
 2. **Cloud Firestore** و/أو **Realtime Database**: إنشاء قاعدة البيانات (اختر واحدة؛
    الافتراضي في اللوحة `firestore`، ويمكن التبديل بـ `--dart-define=CONFIG_BACKEND=realtime`).
 3. **منح صلاحية الأدمن** (بدون كتابة أي UID في الكود):
-   - الطريقة الأسهل للبدء: في Firestore Console أنشئ المستند
-     `admin_allowlist/<admin-uid>` بالحقل `is_admin: true` (أو أي حقل؛ يكفي وجود المستند).
+   - الطريقة الأسهل للبدء (مع الخلفية الافتراضية Firestore): في Firestore Console أنشئ
+     المستند `admin_allowlist/<admin-uid>` بأي حقل (مثل `is_admin: true`)؛ يكفي وجود المستند.
      التعديل يدوياً من Console يتجاوز القواعد ويُستخدم مرة واحدة فقط للتهيئة.
+   - إذا اخترت خلفية RTDB (`--dart-define=CONFIG_BACKEND=realtime`): أنشئ المفتاح
+     `admin_allowlist/<admin-uid> = true` في Realtime Database بدلاً من Firestore،
+     لتطابق القواعد هناك (أو استخدم Custom Claim).
    - الأفضل إنتاجياً: منح Custom Claim عبر Admin SDK:
      `await admin.auth().setCustomUserClaims(uid, { admin: true });`
      ثم إعادة تسجيل الدخول أو الضغط على «إعادة التحقق من الصلاحيات».

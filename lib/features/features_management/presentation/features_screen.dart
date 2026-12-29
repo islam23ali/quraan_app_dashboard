@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -518,6 +519,7 @@ class _AddFeatureDialogState extends State<_AddFeatureDialog> {
                 TextFormField(
                   controller: _sortOrderController,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: 'ترتيب العرض (sort_order)',
                     helperText: 'يُستخدم لترتيب الأقسام تصاعدياً',

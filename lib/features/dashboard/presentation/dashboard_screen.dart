@@ -470,17 +470,17 @@ class DashboardScreen extends ConsumerWidget {
     };
   }
 
-  static String _serviceStatusLabel(ServiceStatus status) {
-    return switch (status) {
-      ServiceStatus.connected => 'متصل',
-      ServiceStatus.error => 'خطأ في الاتصال',
-      ServiceStatus.unavailable => 'غير متاح / غير مفعّل',
-    };
-  }
+  static String _serviceStatusLabel(ServiceStatus status) => switch (status) {
+        ServiceStatus.connected => 'متصل',
+        ServiceStatus.configured => 'مُفعّل في البناء',
+        ServiceStatus.error => 'خطأ في الاتصال',
+        ServiceStatus.unavailable => 'غير متاح / غير مفعّل',
+      };
 
   static String _serviceBadgeStatus(ServiceStatus status) {
     return switch (status) {
       ServiceStatus.connected => 'ok',
+      ServiceStatus.configured => 'warn',
       ServiceStatus.error => 'error',
       ServiceStatus.unavailable => 'off',
     };
