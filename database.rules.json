@@ -1,0 +1,38 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "app_config": {
+      ".read": true,
+      ".write": "auth != null && (auth.token.admin === true || root.child('admin_allowlist').child(auth.uid).exists())",
+      ".validate": "newData.hasChildren(['api', 'app_mode', 'features', 'integrations', 'messages', 'version']) && newData.child('app_mode/force_update').isBoolean() && newData.child('app_mode/is_dev').isBoolean() && newData.child('app_mode/is_maintenance').isBoolean() && newData.child('app_mode/show_dialog').isBoolean() && newData.child('features/enable_payment').isBoolean()"
+    },
+
+    "admin_allowlist": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.token.admin === true",
+        ".validate": "newData.isBoolean()"
+      }
+    },
+
+    "admin_audit_log": {
+      ".read": "auth != null && (auth.token.admin === true || root.child('admin_allowlist').child(auth.uid).exists())",
+      ".write": "auth != null && (auth.token.admin === true || root.child('admin_allowlist').child(auth.uid).exists())",
+      "$logId": {
+        ".write": "auth != null && (auth.token.admin === true || root.child('admin_allowlist').child(auth.uid).exists()) && !data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['admin_uid', 'action', 'resource', 'timestamp']) && newData.child('admin_uid').isString() && newData.child('action').isString()"
+      }
+    },
+
+    "config_snapshots": {
+      ".read": "auth != null && (auth.token.admin === true || root.child('admin_allowlist').child(auth.uid).exists())",
+      ".write": "auth != null && (auth.token.admin === true || root.child('admin_allowlist').child(auth.uid).exists())",
+      "$snapshotId": {
+        ".write": "auth != null && (auth.token.admin === true || root.child('admin_allowlist').child(auth.uid).exists()) && !data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['resource', 'config', 'created_at'])"
+      }
+    }
+  }
+}

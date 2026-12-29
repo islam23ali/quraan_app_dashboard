@@ -1,0 +1,48 @@
+# مُعطّل افتراضياً: يعمل فقط عند تشغيله يدوياً (workflow_dispatch) بعد التأكد
+# من اسم المستودع وإنشاء GitHub Pages من Settings > Pages > Source: GitHub Actions.
+# GitHub Pages يستضيف ملفات الواجهة فقط؛ لا يشغّل Cloud Functions أو Backend.
+name: Deploy Flutter Web to GitHub Pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_href:
+        description: 'مسار النشر، مثال: /quraan_admin_dashboard/'
+        required: true
+        default: '/quraan_admin_dashboard/'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - name: Build Web
+        run: flutter build web --release --base-href "${{ inputs.base_href }}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

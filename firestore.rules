@@ -1,0 +1,121 @@
+rules_version = '2';
+// مقترح فقط — لا تَنشره قبل مراجعة مسارات قاعدة البيانات الفعلية واختباره.
+// القراءة العامة مسموحة فقط لبيانات التي يحتاج تطبيق الموبايل قراءتها فعلاً.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // يُضبط عبر Admin SDK: setCustomUserClaims(uid, {admin: true})
+    function isAdminClaim() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function isAllowlistedAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admin_allowlist/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isAdminClaim() || isAllowlistedAdmin();
+    }
+
+    function validBool(data, key) {
+      return key in data && data[key] is bool;
+    }
+
+    function validStr(data, key, max) {
+      return key in data && data[key] is string && data[key].size() <= max;
+    }
+
+    // إعدادات التطبيق: يقرأها تطبيق الموبايل، ولا يكتبها إلا أدمن مصرّح له.
+    match /app_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidConfig();
+
+      function isValidConfig() {
+        let d = request.resource.data;
+        return d.api is map
+          && validStr(d.api, 'base_url', 1000)
+          && validStr(d.api, 'base_url_test', 1000)
+          && validStr(d.api, 'image_base_url', 1000)
+          && validStr(d.api, 'image_base_url_test', 1000)
+          && d.app_mode is map
+          && validBool(d.app_mode, 'force_update')
+          && validBool(d.app_mode, 'is_dev')
+          && validBool(d.app_mode, 'is_maintenance')
+          && validBool(d.app_mode, 'show_dialog')
+          && d.android is map
+          && d.ios is map
+          && d.features is map
+          && d.integrations is map
+          && validStr(d.integrations, 'socket_url', 1000)
+          && validStr(d.integrations, 'socket_url_test', 1000)
+          && d.messages is map
+          && validStr(d.messages, 'forceUpdateMessage', 2000)
+          && validStr(d.messages, 'maintenanceMessage', 2000)
+          && validStr(d.messages, 'updateMessage', 2000)
+          && validStr(d.messages, 'welcomeMessage', 2000)
+          && d.version is map;
+      }
+    }
+
+    // أقسام التطبيق: قراءة عامة للموبايل، كتابة للأدمن فقط.
+    match /app_features/{featureId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && validStr(request.resource.data, 'title', 120)
+        && validBool(request.resource.data, 'is_visible')
+        && validBool(request.resource.data, 'is_enabled')
+        && request.resource.data.sort_order is int;
+      allow delete: if isAdmin();
+    }
+
+    // قائمة الأدمن: كل مستخدم يقرأ مستنده فقط ليتحقق من صلاحيته.
+    // منح الصلاحية يتم عبر Admin SDK (Custom Claim) ثم تُدار القائمة من الأدمن.
+    match /admin_allowlist/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if isAdminClaim();
+    }
+
+    // الإشعارات وسجلاتها: محمية بالكامل، لا قراءة عامة.
+    match /notifications/{notificationId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 2000
+        && request.resource.data.status in ['draft', 'scheduled', 'sent', 'failed'];
+      allow delete: if isAdmin();
+    }
+
+    // سجل التدقيق ولقطات الإعدادات: إنشاء وقراءة للأدمن فقط، بلا تعديل أو حذف.
+    match /admin_audit_log/{logId} {
+      allow read, create: if isAdmin()
+        && request.resource.data.admin_uid == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.resource is string
+        && request.resource.data.timestamp is timestamp
+        && request.resource.data.changed_fields is map;
+      allow update, delete: if false;
+    }
+
+    match /config_snapshots/{snapshotId} {
+      allow read, create: if isAdmin()
+        && request.resource.data.created_by_uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // إعدادات اللوحة نفسها (مثل اسم التطبيق): قراءة للمسجّلين، كتابة للأدمن.
+    match /dashboard_settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && validStr(request.resource.data, 'app_name', 80);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
