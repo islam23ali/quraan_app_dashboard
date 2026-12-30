@@ -1,14 +1,13 @@
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/app_shell.dart';
 import '../../features/app_config/presentation/app_config_screen.dart';
 import '../../features/auth/data/admin_repository.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
-
-import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/features_management/presentation/features_screen.dart';
-import '../../features/analytics/presentation/analytics_screen.dart';
+import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 
 /// يبني GoRouter بحسب صلاحيات المستخدم الحالية.
@@ -28,6 +27,42 @@ GoRouter buildAppRouter(AdminAccess admin) {
 
 AdminAccess? _cachedAdmin;
 GoRouter? _cachedRouter;
+
+CustomTransitionPage<void> _animatedPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 280),
+    reverseTransitionDuration: const Duration(milliseconds: 210),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      final isRtl = Directionality.maybeOf(context) == TextDirection.rtl;
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.985, end: 1).animate(curved),
+          child: SlideTransition(
+            // في RTL تدخل الصفحة الجديدة من اليمين باتجاه اليسار.
+            position: Tween<Offset>(
+              begin: isRtl ? const Offset(0.025, 0) : const Offset(-0.025, 0),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
+}
 
 GoRouter _createAppRouter(AdminAccess admin) {
   return GoRouter(
@@ -52,60 +87,57 @@ GoRouter _createAppRouter(AdminAccess admin) {
     routes: [
       GoRoute(
         path: '/',
-        redirect: (context, state) =>
-            admin.canWrite ? '/dashboard' : '/login',
+        redirect: (context, state) => admin.canWrite ? '/dashboard' : '/login',
       ),
       GoRoute(
         path: '/login',
         name: 'login',
-        builder: (context, state) => const LoginScreen(),
+        pageBuilder: (context, state) =>
+            _animatedPage(context, state, const LoginScreen()),
       ),
       GoRoute(
         path: '/dashboard',
         name: 'dashboard',
-        builder: (context, state) => AppShell(
-          admin: admin,
-          child: const DashboardScreen(),
+        pageBuilder: (context, state) => _animatedPage(
+          context,
+          state,
+          AppShell(admin: admin, child: const DashboardScreen()),
         ),
       ),
       GoRoute(
         path: '/app-config',
         name: 'app-config',
-        builder: (context, state) => AppShell(
-          admin: admin,
-          child: const AppConfigScreen(),
+        pageBuilder: (context, state) => _animatedPage(
+          context,
+          state,
+          AppShell(admin: admin, child: const AppConfigScreen()),
         ),
       ),
       GoRoute(
         path: '/notifications',
         name: 'notifications',
-        builder: (context, state) => AppShell(
-          admin: admin,
-          child: const NotificationsScreen(),
+        pageBuilder: (context, state) => _animatedPage(
+          context,
+          state,
+          AppShell(admin: admin, child: const NotificationsScreen()),
         ),
       ),
       GoRoute(
         path: '/features',
         name: 'features',
-        builder: (context, state) => AppShell(
-          admin: admin,
-          child: const FeaturesScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/analytics',
-        name: 'analytics',
-        builder: (context, state) => AppShell(
-          admin: admin,
-          child: const AnalyticsScreen(),
+        pageBuilder: (context, state) => _animatedPage(
+          context,
+          state,
+          AppShell(admin: admin, child: const FeaturesScreen()),
         ),
       ),
       GoRoute(
         path: '/settings',
         name: 'settings',
-        builder: (context, state) => AppShell(
-          admin: admin,
-          child: const SettingsScreen(),
+        pageBuilder: (context, state) => _animatedPage(
+          context,
+          state,
+          AppShell(admin: admin, child: const SettingsScreen()),
         ),
       ),
     ],

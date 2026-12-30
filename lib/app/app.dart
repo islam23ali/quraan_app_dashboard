@@ -30,10 +30,8 @@ class DashboardApp extends ConsumerWidget {
         title: appName,
         theme: AppTheme.light,
         debugShowCheckedModeBanner: false,
-        builder: (context, child) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: child!,
-        ),
+        builder: (context, child) =>
+            Directionality(textDirection: TextDirection.rtl, child: child!),
         routerConfig: buildAppRouter(effectiveAdmin),
       );
     }
@@ -44,24 +42,27 @@ class DashboardApp extends ConsumerWidget {
     );
   }
 
-  Widget _buildStatusApp({
-    required String appName,
-    required Widget content,
-  }) {
+  Widget _buildStatusApp({required String appName, required Widget content}) {
+    Widget buildPage() => Scaffold(
+      backgroundColor: AppTheme.background,
+      body: SafeArea(child: Center(child: content)),
+    );
+
     return MaterialApp(
       title: appName,
       theme: AppTheme.light,
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: child!,
-      ),
-      home: Scaffold(
-        backgroundColor: AppTheme.background,
-        body: SafeArea(
-          child: Center(child: content),
-        ),
-      ),
+      builder: (context, child) =>
+          Directionality(textDirection: TextDirection.rtl, child: child!),
+      onGenerateRoute: (_) =>
+          MaterialPageRoute<void>(builder: (_) => buildPage()),
+      // On Web hot restart, platformDispatcher.defaultRouteName may still be a
+      // deep link such as /app-config, overriding initialRoute. Ignore it while
+      // admin access is loading so no "Could not navigate to initial route"
+      // error is reported.
+      onGenerateInitialRoutes: (String initialRoute) => [
+        MaterialPageRoute<void>(builder: (_) => buildPage()),
+      ],
     );
   }
 }

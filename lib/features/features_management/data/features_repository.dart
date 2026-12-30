@@ -9,7 +9,7 @@ import '../domain/feature_item_model.dart';
 
 class FeaturesRepository {
   FeaturesRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseService.firestore;
+    : _firestore = firestore ?? FirebaseService.firestore;
 
   final FirebaseFirestore _firestore;
 
@@ -28,7 +28,9 @@ class FeaturesRepository {
       'action': action,
       'resource': resource,
       'timestamp': FieldValue.serverTimestamp(),
-      'changed_fields': {'status': {'changed': true}},
+      'changed_fields': {
+        'status': {'changed': true},
+      },
     });
   }
 
@@ -40,7 +42,9 @@ class FeaturesRepository {
       throw const AppException('عنوان القسم مطلوب.');
     }
     try {
-      final ref = item.id.isEmpty ? _collection.doc() : _collection.doc(item.id);
+      final ref = item.id.isEmpty
+          ? _collection.doc()
+          : _collection.doc(item.id);
       await ref.set(item.toMap(), SetOptions(merge: true));
       await _audit(admin, 'upsert_feature', ref.path);
     } catch (e) {
@@ -74,7 +78,11 @@ class FeaturesRepository {
         });
       }
       await batch.commit();
-      await _audit(admin, 'reorder_features', DashboardConfig.featuresCollection);
+      await _audit(
+        admin,
+        'reorder_features',
+        DashboardConfig.featuresCollection,
+      );
     } catch (e) {
       throw AppException(AppException.friendly(e), cause: e);
     }

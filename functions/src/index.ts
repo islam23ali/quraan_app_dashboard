@@ -6,6 +6,15 @@ admin.initializeApp();
 setGlobalOptions({ region: 'us-central1', maxInstances: 5 });
 
 const ALLOWED_TOPICS = new Set(['all_users', 'android_users', 'ios_users']);
+// يجب أن يطابق DashboardConfig.notificationNavigationKeys في الويب.
+const ALLOWED_NAVIGATION_KEYS = new Set([
+  'home',
+  'quran',
+  'azkar',
+  'tasbeeh',
+  'ramadan',
+  'settings',
+]);
 
 function isPlainString(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max;
@@ -77,6 +86,44 @@ export const sendNotification = onCall(async (request) => {
     }
   }
 
+  const actionType = data['action_type'] ?? 'none';
+  if (actionType !== 'none' && actionType !== 'navigate') {
+    throw new HttpsError(
+      'invalid-argument',
+      'نوع الإجراء غير مدعوم؛ المسموح: none أو navigate.',
+    );
+  }
+  let actionValue = '';
+  if (actionType === 'navigate') {
+    const requested = data['action_value'];
+    if (typeof requested !== 'string' || !ALLOWED_NAVIGATION_KEYS.has(requested)) {
+      throw new HttpsError(
+        'invalid-argument',
+        'مسار التنقل غير معروف. الشاشات المسموحة فقط: ' +
+          Array.from(ALLOWED_NAVIGATION_KEYS).join('، '),
+      );
+    }
+    actionValue = requested;
+  }
+
+  const platform =
+    typeof data['platform'] === 'string' && ['all', 'android', 'ios'].includes(data['platform'])
+      ? data['platform']
+      : 'all';
+  const type =
+    typeof data['type'] === 'string' && data['type'].trim().length > 0
+      ? data['type'].trim().slice(0, 40)
+      : 'general';
+
+  // حقل data بنصوص فقط ليعمل الاستلام في Foreground / Background / Terminated.
+  const payload: Record<string, string> = {
+    type,
+    topic,
+    platform,
+    action_type: actionType === 'navigate' ? 'navigate' : 'none',
+    action_value: actionType === 'navigate' ? actionValue : '',
+  };
+
   const message: admin.messaging.Message = {
     topic,
     notification: {
@@ -84,13 +131,7 @@ export const sendNotification = onCall(async (request) => {
       body: body.trim(),
       ...(imageUrl ? { imageUrl } : {}),
     },
-    data: {
-      type: typeof data['type'] === 'string' ? data['type'] : 'general',
-      action_type:
-        typeof data['action_type'] === 'string' ? data['action_type'] : 'none',
-      action_value:
-        typeof data['action_value'] === 'string' ? data['action_value'] : '',
-    },
+    data: payload,
   };
 
   try {

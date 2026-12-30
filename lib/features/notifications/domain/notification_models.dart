@@ -1,14 +1,16 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../core/config/dashboard_config.dart';
+
 enum NotificationStatus { draft, scheduled, sent, failed }
 
 extension NotificationStatusX on NotificationStatus {
   String get label => switch (this) {
-        NotificationStatus.draft => 'مسودة',
-        NotificationStatus.scheduled => 'مجدول',
-        NotificationStatus.sent => 'تم الإرسال',
-        NotificationStatus.failed => 'فشل الإرسال',
-      };
+    NotificationStatus.draft => 'مسودة',
+    NotificationStatus.scheduled => 'مجدول',
+    NotificationStatus.sent => 'تم الإرسال',
+    NotificationStatus.failed => 'فشل الإرسال',
+  };
 
   String get firestoreValue => name;
 
@@ -42,33 +44,33 @@ class NotificationDraft {
   final String id;
   final String title;
   final String body;
-  final String targetAudience; // 'all_users' | 'android_users' | 'ios_users' | 'custom'
+  final String targetAudience; // 'all_users' | 'android_users' | 'ios_users'
   final String platform; // 'all' | 'android' | 'ios'
-  final String topic;
+  final String topic; // واحدة من DashboardConfig.defaultTopics فقط
   final String imageUrl;
   final String type;
-  final String actionType;
-  final String actionValue;
+  final String actionType; // 'none' | 'navigate'
+  final String actionValue; // عند navigate: مفتاح من DashboardConfig.notificationNavigationKeys
   final DateTime? scheduledAt;
   final NotificationStatus status;
   final DateTime? createdAt;
   final String failureReason;
 
   Map<String, dynamic> toMap() => {
-        'title': title.trim(),
-        'body': body.trim(),
-        'target_audience': targetAudience,
-        'platform': platform,
-        'topic': topic.trim(),
-        'image_url': imageUrl.trim(),
-        'type': type,
-        'action_type': actionType,
-        'action_value': actionValue.trim(),
-        'scheduled_at': scheduledAt?.toIso8601String(),
-        'status': status.firestoreValue,
-        'created_at': FieldValue.serverTimestamp(),
-        if (failureReason.isNotEmpty) 'failure_reason': failureReason,
-      };
+    'title': title.trim(),
+    'body': body.trim(),
+    'target_audience': targetAudience,
+    'platform': platform,
+    'topic': topic.trim(),
+    'image_url': imageUrl.trim(),
+    'type': type,
+    'action_type': actionType,
+    'action_value': actionValue.trim(),
+    'scheduled_at': scheduledAt?.toIso8601String(),
+    'status': status.firestoreValue,
+    'created_at': FieldValue.serverTimestamp(),
+    if (failureReason.isNotEmpty) 'failure_reason': failureReason,
+  };
 
   factory NotificationDraft.fromDoc(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -106,9 +108,11 @@ class NotificationDraft {
     } else if (body.trim().length > 2000) {
       errors.add('نص الإشعار يجب ألا يتجاوز 2000 حرف.');
     }
-    if (topic.trim().isEmpty) errors.add('الموضوع (Topic) مطلوب.');
-    if (!RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(topic.trim())) {
-      errors.add('صيغة Topic غير صالحة (أحرف إنجليزية وأرقام و . _ - فقط).');
+    if (!DashboardConfig.defaultTopics.contains(topic.trim())) {
+      errors.add(
+        'الموضوع (Topic) غير مسموح. المواضيع المتاحة فقط: '
+        '${DashboardConfig.defaultTopics.join('، ')}.',
+      );
     }
     if (imageUrl.trim().isNotEmpty) {
       final uri = Uri.tryParse(imageUrl.trim());
@@ -116,9 +120,31 @@ class NotificationDraft {
         errors.add('رابط الصورة يجب أن يكون https:// صالحاً.');
       }
     }
+    if (actionType != 'none' && actionType != 'navigate') {
+      errors.add('نوع الإجراء غير مدعوم. اختر «بدون إجراء» أو «فتح شاشة».');
+    }
+    if (actionType == 'navigate' &&
+        !DashboardConfig.notificationNavigationKeys.contains(
+          actionValue.trim(),
+        )) {
+      errors.add(
+        'مسار التنقل غير معروف. الشاشات المسموحة فقط: '
+        '${DashboardConfig.notificationNavigationKeys.join('، ')}.',
+      );
+    }
     if (scheduledAt != null && scheduledAt!.isBefore(DateTime.now())) {
       errors.add('وقت الجدولة يجب أن يكون في المستقبل.');
     }
     return errors;
   }
+
+  /// بيانات تُرسل داخل حقل data في رسالة FCM v1 (كل القيم نصوص فقط).
+  /// يتولى تطبيق الموبايل تنفيذ التنقل عند استلامها في Foreground/Background/Terminated.
+  Map<String, String> buildDataPayload() => <String, String>{
+    'type': type.trim().isEmpty ? 'general' : type.trim(),
+    'topic': topic.trim(),
+    'platform': platform.trim().isEmpty ? 'all' : platform.trim(),
+    'action_type': actionType == 'navigate' ? 'navigate' : 'none',
+    'action_value': actionType == 'navigate' ? actionValue.trim() : '',
+  };
 }

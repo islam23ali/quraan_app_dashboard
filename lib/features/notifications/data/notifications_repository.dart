@@ -15,9 +15,8 @@ class NotificationsRepository {
   NotificationsRepository({
     FirebaseFirestore? firestore,
     FirebaseFunctions? firebaseFunctions,
-  })  : _firestore = firestore ?? FirebaseService.firestore,
-        _functions = firebaseFunctions;
-
+  }) : _firestore = firestore ?? FirebaseService.firestore,
+       _functions = firebaseFunctions;
 
   final FirebaseFirestore _firestore;
   final FirebaseFunctions? _functions;
@@ -71,10 +70,14 @@ class NotificationsRepository {
     final errors = draft.validate();
     if (errors.isNotEmpty) throw AppException(errors.join('\n'));
 
-    final functions = _functions ??
-        FirebaseFunctions.instanceFor(region: DashboardConfig.notificationFunctionRegion);
-    final callable =
-        functions.httpsCallable(DashboardConfig.notificationFunctionName);
+    final functions =
+        _functions ??
+        FirebaseFunctions.instanceFor(
+          region: DashboardConfig.notificationFunctionRegion,
+        );
+    final callable = functions.httpsCallable(
+      DashboardConfig.notificationFunctionName,
+    );
 
     DocumentReference<Map<String, dynamic>>? record;
     try {
@@ -91,7 +94,8 @@ class NotificationsRepository {
         'body': draft.body.trim(),
         'topic': draft.topic.trim(),
         'platform': draft.platform,
-        if (draft.imageUrl.trim().isNotEmpty) 'image_url': draft.imageUrl.trim(),
+        if (draft.imageUrl.trim().isNotEmpty)
+          'image_url': draft.imageUrl.trim(),
         'type': draft.type,
         'action_type': draft.actionType,
         'action_value': draft.actionValue.trim(),
@@ -139,13 +143,16 @@ class NotificationsRepository {
       'action': action,
       'resource': resource,
       'timestamp': FieldValue.serverTimestamp(),
-      'changed_fields': {'status': {'changed': true}},
+      'changed_fields': {
+        'status': {'changed': true},
+      },
     });
   }
 }
 
 extension on NotificationDraft {
-  NotificationDraft copyWithStatus(NotificationStatus status) => NotificationDraft(
+  NotificationDraft copyWithStatus(NotificationStatus status) =>
+      NotificationDraft(
         id: id,
         title: title,
         body: body,

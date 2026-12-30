@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +5,7 @@ import '../../../core/config/dashboard_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/dashboard_toast.dart';
 import '../../auth/data/admin_repository.dart';
 import '../data/notifications_repository.dart';
 import '../domain/notification_models.dart';
@@ -23,22 +23,20 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   final _titleController = TextEditingController();
   final _bodyController = TextEditingController();
-  final _topicController = TextEditingController(text: 'all_users');
   final _imageUrlController = TextEditingController();
-  final _actionValueController = TextEditingController();
 
-  String _targetAudience = 'all_users';
+  String _targetAudience = 'all_users'; // Topic المسموح فقط
   String _platform = 'all';
   String _type = 'general';
-  String _actionType = 'none';
+  String _actionType = 'none'; // 'none' | 'navigate'
+  String _actionValue =
+      ''; // مفتاح من DashboardConfig.notificationNavigationKeys
   bool _savingDraft = false;
   bool _sending = false;
 
-  static const Map<String, String> _audiences = <String, String>{
-    'all_users': 'جميع المستخدمين',
-    'android_users': 'مستخدمو أندرويد',
-    'ios_users': 'مستخدمو iOS',
-    'custom': 'موضوع مخصص (Custom Topic)',
+  static final Map<String, String> _audiences = <String, String>{
+    for (final topic in DashboardConfig.defaultTopics)
+      topic: _audienceLabel(topic),
   };
 
   static const Map<String, String> _platforms = <String, String>{
@@ -56,52 +54,49 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
   static const Map<String, String> _actionTypes = <String, String>{
     'none': 'بدون إجراء',
-    'screen': 'فتح شاشة في التطبيق',
-    'deeplink': 'رابط عميق (Deep Link)',
-    'url': 'رابط خارجي',
+    'navigate': 'فتح شاشة في التطبيق (navigate)',
+  };
+
+  static String _audienceLabel(String topic) => switch (topic) {
+    'all_users' => 'جميع المستخدمين (all_users)',
+    'android_users' => 'مستخدمو أندرويد (android_users)',
+    'ios_users' => 'مستخدمو iOS (ios_users)',
+    _ => topic,
   };
 
   @override
   void dispose() {
     _titleController.dispose();
     _bodyController.dispose();
-    _topicController.dispose();
     _imageUrlController.dispose();
-    _actionValueController.dispose();
     super.dispose();
   }
 
-  void _onAudienceChanged(String value) {
+  void _onActionTypeChanged(String value) {
     setState(() {
-      _targetAudience = value;
-      if (value == 'custom') {
-        if (DashboardConfig.defaultTopics.contains(_topicController.text.trim())) {
-          _topicController.clear();
-        }
-      } else {
-        _topicController.text = value;
-      }
+      _actionType = value;
+      _actionValue = value == 'navigate'
+          ? DashboardConfig.notificationNavigationKeys.first
+          : '';
     });
   }
 
   NotificationDraft _buildDraft() => NotificationDraft(
-        title: _titleController.text.trim(),
-        body: _bodyController.text.trim(),
-        targetAudience: _targetAudience,
-        platform: _platform,
-        topic: _topicController.text.trim(),
-        imageUrl: _imageUrlController.text.trim(),
-        type: _type,
-        actionType: _actionType,
-        actionValue: _actionValueController.text.trim(),
-        // الجدولة غير مفعّلة حالياً؛ لا يُضبط scheduledAt.
-      );
+    title: _titleController.text.trim(),
+    body: _bodyController.text.trim(),
+    targetAudience: _targetAudience,
+    platform: _platform,
+    topic: _targetAudience,
+    imageUrl: _imageUrlController.text.trim(),
+    type: _type,
+    actionType: _actionType,
+    actionValue: _actionType == 'navigate' ? _actionValue.trim() : '',
+    // الجدولة غير مفعّلة حالياً؛ لا يُضبط scheduledAt.
+  );
 
   void _notify(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    DashboardToast.show(context, message);
   }
 
   Future<void> _saveDraft(AdminAccess admin) async {
@@ -113,9 +108,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
     setState(() => _savingDraft = true);
     try {
-      await ref
-          .read(notificationsRepositoryProvider)
-          .saveDraft(draft, admin);
+      await ref.read(notificationsRepositoryProvider).saveDraft(draft, admin);
       _notify('تم حفظ المسودة في Firebase');
     } catch (e) {
       _notify(AppException.friendly(e));
@@ -134,13 +127,23 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       _notify(errors.join('\n'));
       return;
     }
-    if (!DashboardConfig.defaultTopics.contains(draft.topic.trim())) {
-      _notify(
-        'الإرسال متاح حالياً للمواضيع الثلاثة فقط: all_users, android_users, ios_users. '
-        'الموضوع المخصّص يتطلب اشتراك تطبيق الموبايل فيه ودعمه في Backend أولاً.',
-      );
-      return;
-    }
+    final actionSummary = draft.actionType == 'navigate'
+        ? 'فتح شاشة «${DashboardConfig.notificationNavigationLabels[draft.actionValue] ?? draft.actionValue}» (${draft.actionValue})'
+        : 'بدون إجراء تنقل';
+    if (!mounted) return;
+    final confirmed = await ConfirmDialog.confirm(
+      context: context,
+      title: 'تأكيد الإرسال العام',
+      message:
+          'سيُرسل هذا الإشعار إلى جميع المشتركين في الموضوع '
+          '«${_audienceLabel(draft.topic)}».\n'
+          'الإجراء عند الضغط: $actionSummary.\n'
+          'هل تريد المتابعة؟',
+      confirmLabel: 'تأكيد الإرسال',
+      danger: true,
+    );
+    if (!mounted || !confirmed) return;
+
     setState(() => _sending = true);
     try {
       await repository.send(draft: draft, admin: admin);
@@ -182,23 +185,28 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const DashboardPageHeader(
+                title: 'الإشعارات',
+                eyebrow: 'الرسائل والموضوعات',
+                subtitle: 'إنشاء وإرسال إشعارات FCM بالموضوعات مع معاينة وسجل الإرسال',
+                icon: Icons.notifications_none_rounded,
+              ),
+              const SizedBox(height: 14),
               const InfoBanner(
                 text:
-                    'لا يوجد تسجيل دخول في التطبيق، لذا يستهدف الإرسال مواضيع FCM Topics؛ '
-                    'ويجب أن يشترك تطبيق الموبايل في هذه الموضوعات. '
-                    'الموضوعات المخصصة (Custom) لن تعمل تلقائياً دون اشتراك صريح في التطبيق.',
+                    'الإرسال يتم عبر مواضيع FCM فقط (all_users / android_users / ios_users)، '
+                    'ويجب أن يشترك تطبيق الموبايل في الموضوع المستهدف. '
+                    'لا يُرسل FCM مباشرة من المتصفح.',
               ),
               if (!canWrite)
                 const InfoBanner(
-                  text:
-                      'لا تملك صلاحية إنشاء أو إرسال الإشعارات؛ النموذج للعرض فقط.',
+                  text: 'لا تملك صلاحية إنشاء أو إرسال الإشعارات؛ النموذج للعرض فقط.',
                   tone: 'warn',
                 ),
               if (!canSend)
                 const InfoBanner(
                   tone: 'error',
-                  text:
-                      'يلزم إعداد Cloud Function آمنة أولاً؛ لا يُرسل FCM مباشرة من المتصفح',
+                  text: 'يلزم إعداد Cloud Function آمنة أولاً؛ لا يُرسل FCM مباشرة من المتصفح',
                 ),
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -208,11 +216,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   if (!wide) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        form,
-                        const SizedBox(height: 16),
-                        preview,
-                      ],
+                      children: [form, const SizedBox(height: 16), preview],
                     );
                   }
                   return Row(
@@ -234,8 +238,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   emptyBuilder: const EmptyState(
                     icon: Icons.notifications_none,
                     title: 'لا يوجد سجل إشعارات',
-                    message:
-                        'ستظهر المسودات وحالات الإرسال هنا بعد حفظها أو إرسالها فعلياً.',
+                    message: 'ستظهر المسودات وحالات الإرسال هنا بعد حفظها أو إرسالها فعلياً.',
                   ),
                   builder: (history) => Column(
                     children: [
@@ -280,11 +283,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ),
           const SizedBox(height: 12),
           _buildDropdown(
-            label: 'الجمهور المستهدف',
+            label: 'الجمهور المستهدف (FCM Topic)',
             value: _targetAudience,
             options: _audiences,
             enabled: enabled,
-            onChanged: _onAudienceChanged,
+            onChanged: (value) => setState(() => _targetAudience = value),
           ),
           const SizedBox(height: 12),
           _buildDropdown(
@@ -293,19 +296,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             options: _platforms,
             enabled: enabled,
             onChanged: (value) => setState(() => _platform = value),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _topicController,
-            enabled: enabled,
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9._-]')),
-            ],
-            decoration: const InputDecoration(
-              labelText: 'الموضوع (Topic) *',
-              helperText: 'أحرف إنجليزية وأرقام و . _ - فقط',
-            ),
-            onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -327,32 +317,28 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ),
           const SizedBox(height: 12),
           _buildDropdown(
-            label: 'نوع الإجراء',
+            label: 'نوع الإجراء (Action Type)',
             value: _actionType,
             options: _actionTypes,
             enabled: enabled,
-            onChanged: (value) => setState(() => _actionType = value),
+            onChanged: _onActionTypeChanged,
           ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _actionValueController,
-            enabled: enabled && _actionType != 'none',
-            textDirection: TextDirection.rtl,
-            decoration: const InputDecoration(
-              labelText: 'قيمة الإجراء (مسار شاشة أو رابط)',
-              helperText: 'تُمرّر كما هي إلى تطبيق الموبايل',
+          if (_actionType == 'navigate') ...[
+            const SizedBox(height: 12),
+            _buildDropdown(
+              label: 'الشاشة المستهدفة عند الضغط',
+              value: _actionValue,
+              options: DashboardConfig.notificationNavigationLabels,
+              enabled: enabled,
+              onChanged: (value) => setState(() => _actionValue = value),
             ),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            enabled: false,
-            decoration: const InputDecoration(
-              labelText: 'موعد الإرسال (حقل مستقبلي)',
-              helperText:
-                  'الجدولة غير مفعّلة حالياً؛ يُحفظ التاريخ لاحقاً بعد تفعيلها في الخادم.',
-              hintText: 'الجدولة غير مفعّلة',
+            const SizedBox(height: 6),
+            const Text(
+              'يُرسل التطبيق عند الضغط data: {"action_type": "navigate", "action_value": "<المفتاح>"} '
+              'ويتولى التنقل بنفسه.',
+              style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
           Wrap(
             spacing: 10,
@@ -398,7 +384,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               value: entry.key,
               child: Text(
                 entry.value,
-                style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary),
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.textPrimary,
+                ),
               ),
             ),
         ],
@@ -412,13 +401,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   Widget _buildPreviewCard() {
-    final title = _titleController.text.trim();
-    final body = _bodyController.text.trim();
-    final imageUrl = _imageUrlController.text.trim();
-    final topic = _topicController.text.trim();
+    final draft = _buildDraft();
+    final title = draft.title;
+    final body = draft.body;
+    final imageUrl = draft.imageUrl;
     final uri = imageUrl.isEmpty ? null : Uri.tryParse(imageUrl);
     final showImage =
         uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
+    final actionLabel = draft.actionType == 'navigate'
+        ? '${DashboardConfig.notificationNavigationLabels[draft.actionValue] ?? draft.actionValue} (${draft.actionValue})'
+        : 'بدون إجراء';
 
     return SectionCard(
       title: 'معاينة الإشعار',
@@ -435,8 +427,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.notifications_active_outlined,
-                    size: 18, color: AppTheme.primary),
+                const Icon(
+                  Icons.notifications_active_outlined,
+                  size: 18,
+                  color: AppTheme.primary,
+                ),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -463,8 +458,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     height: 80,
                     alignment: Alignment.center,
                     color: AppTheme.primarySoft,
-                    child: const Icon(Icons.broken_image_outlined,
-                        color: AppTheme.textSecondary),
+                    child: const Icon(
+                      Icons.broken_image_outlined,
+                      color: AppTheme.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -494,17 +491,19 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               spacing: 8,
               runSpacing: 6,
               children: [
+                StatusBadge(label: 'الموضوع: ${draft.topic}', status: 'info'),
                 StatusBadge(
-                  label: topic.isEmpty ? 'الموضوع: غير محدد' : 'الموضوع: $topic',
+                  label: 'الجمهور: ${_audienceLabel(draft.targetAudience)}',
                   status: 'info',
                 ),
                 StatusBadge(
-                  label: 'الجمهور: ${_audiences[_targetAudience] ?? _targetAudience}',
+                  label:
+                      'المنصة: ${_platforms[draft.platform] ?? draft.platform}',
                   status: 'info',
                 ),
                 StatusBadge(
-                  label: 'المنصة: ${_platforms[_platform] ?? _platform}',
-                  status: 'info',
+                  label: 'الإجراء: $actionLabel',
+                  status: draft.actionType == 'navigate' ? 'ok' : 'off',
                 ),
               ],
             ),
@@ -521,11 +520,11 @@ class _HistoryTile extends StatelessWidget {
   final NotificationDraft item;
 
   static String _statusTone(NotificationStatus status) => switch (status) {
-        NotificationStatus.draft => 'info',
-        NotificationStatus.scheduled => 'warn',
-        NotificationStatus.sent => 'ok',
-        NotificationStatus.failed => 'error',
-      };
+    NotificationStatus.draft => 'info',
+    NotificationStatus.scheduled => 'warn',
+    NotificationStatus.sent => 'ok',
+    NotificationStatus.failed => 'error',
+  };
 
   String _formatDate(DateTime date) {
     String two(int n) => n.toString().padLeft(2, '0');
@@ -582,11 +581,10 @@ class _HistoryTile extends StatelessWidget {
             runSpacing: 6,
             children: [
               StatusBadge(label: 'الموضوع: ${item.topic}', status: 'info'),
-              StatusBadge(
-                label: 'المنصة: ${item.platform}',
-                status: 'info',
-              ),
+              StatusBadge(label: 'المنصة: ${item.platform}', status: 'info'),
               StatusBadge(label: 'النوع: ${item.type}', status: 'info'),
+              if (item.actionType == 'navigate')
+                StatusBadge(label: 'التنقل: ${item.actionValue}', status: 'ok'),
               if (item.createdAt != null)
                 StatusBadge(
                   label: 'أُنشئ: ${_formatDate(item.createdAt!.toLocal())}',

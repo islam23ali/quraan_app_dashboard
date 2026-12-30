@@ -48,12 +48,37 @@ class DashboardConfig {
     defaultValue: 'us-central1',
   );
   static const String notificationFunctionName = 'sendNotification';
-  static const bool notificationBackendReady =
-      bool.fromEnvironment('NOTIFICATION_BACKEND_READY', defaultValue: false);
+  static const bool notificationBackendReady = bool.fromEnvironment(
+    'NOTIFICATION_BACKEND_READY',
+    defaultValue: false,
+  );
 
+  /// مواضيع FCM المسموحة فقط (تُطابق ALL_TOPICS في functions/src/index.ts).
   static const List<String> defaultTopics = <String>[
     'all_users',
     'android_users',
     'ios_users',
   ];
+
+  /// مفاتيح الشاشات المسموحة لخيار التنقل في الإشعارات
+  /// (تُطابق ALLOWED_NAVIGATION_KEYS في functions/src/index.ts).
+  static const List<String> notificationNavigationKeys = <String>[
+    'home',
+    'quran',
+    'azkar',
+    'tasbeeh',
+    'ramadan',
+    'settings',
+  ];
+
+  /// تسميات عربية واضحة لمفاتيح التنقل المسموحة.
+  static const Map<String, String> notificationNavigationLabels =
+      <String, String>{
+        'home': 'الرئيسية',
+        'quran': 'القرآن الكريم',
+        'azkar': 'الأذكار',
+        'tasbeeh': 'التسبيح',
+        'ramadan': 'رمضان',
+        'settings': 'الإعدادات',
+      };
 }

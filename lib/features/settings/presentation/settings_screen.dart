@@ -8,6 +8,8 @@ import '../../../core/providers/firebase_status_provider.dart';
 import '../../../core/services/firebase_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/dashboard_motion.dart';
+import '../../../core/widgets/dashboard_toast.dart';
 import '../../app_config/data/app_config_repository.dart';
 import '../../auth/data/admin_repository.dart';
 
@@ -43,7 +45,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _saveAppName(AdminAccess admin) async {
     final name = _appNameController.text.trim();
     if (name.isEmpty || name.length > 80) {
-      _notify('اسم التطبيق يجب أن يكون بين 1 و80 حرفاً.');
+      _notify('اسم التطبيق يجب أن يكون بين 1 و80 حرفاً.', isError: true);
       return;
     }
     setState(() => _saving = true);
@@ -55,17 +57,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ref.invalidate(appNameProvider);
       _notify('تم حفظ اسم التطبيق');
     } catch (e) {
-      _notify(AppException.friendly(e));
+      _notify(AppException.friendly(e), isError: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _notify(String message) {
+  void _notify(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    DashboardToast.show(context, message, isError: isError);
   }
 
   @override
@@ -84,7 +84,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       textDirection: TextDirection.rtl,
       child: AsyncStateView<AdminAccess>(
         asyncValue: adminAsync,
-        builder: (admin) => _buildBody(context, admin, appNameAsync, statusAsync),
+        builder: (admin) =>
+            _buildBody(context, admin, appNameAsync, statusAsync),
       ),
     );
   }
@@ -114,9 +115,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 860),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: DashboardStagger(
             children: [
+              const DashboardPageHeader(
+                title: 'الإعدادات',
+                eyebrow: 'اللوحة والاتصال',
+                subtitle: 'اسم التطبيق وصلاحيات المشرف وحالة خدمات Firebase',
+                icon: Icons.settings_outlined,
+              ),
+              const SizedBox(height: 14),
               SectionCard(
                 title: 'اسم التطبيق',
                 subtitle: 'الاسم الظاهر في شريط اللوحة العلوي',
@@ -126,8 +133,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (!canWrite)
                       const InfoBanner(
                         tone: 'warn',
-                        text:
-                            'لا تملك صلاحية تعديل اسم التطبيق؛ الحقل للعرض فقط.',
+                        text: 'لا تملك صلاحية تعديل اسم التطبيق؛ الحقل للعرض فقط.',
                       ),
                     TextField(
                       controller: _appNameController,
@@ -150,7 +156,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         child: Text(
                           'تعذّر تحميل الاسم الحالي؛ يُعرض الاسم الافتراضي.',
                           style: TextStyle(
-                              fontSize: 12, color: AppTheme.textSecondary),
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
                         ),
                       ),
                     const SizedBox(height: 14),
@@ -206,19 +214,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SizedBox(height: 16),
               SectionCard(
                 title: 'معلومات الإعداد (غير سرية)',
-                subtitle: 'أسماء المسارات ومصدر الصلاحية فقط، دون مفاتيح أو أسرار',
+                subtitle:
+                    'أسماء المسارات ومصدر الصلاحية فقط، دون مفاتيح أو أسرار',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _InfoRow(label: 'معرف مشروع Firebase', value: DashboardConfig.firebaseProjectId),
+                    _InfoRow(
+                      label: 'معرف مشروع Firebase',
+                      value: DashboardConfig.firebaseProjectId,
+                    ),
                     _InfoRow(label: 'خلفية الإعدادات', value: backendLabel),
-                    _InfoRow(label: 'مصدر صلاحية الأدمن', value: authSourceLabel),
+                    _InfoRow(
+                      label: 'مصدر صلاحية الأدمن',
+                      value: authSourceLabel,
+                    ),
                     const SizedBox(height: 12),
                     if (!canWrite)
-                      InfoBanner(
-                        tone: 'warn',
-                        text: _setupInstructions(),
-                      ),
+                      InfoBanner(tone: 'warn', text: _setupInstructions()),
                   ],
                 ),
               ),
@@ -238,26 +250,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (DashboardConfig.allowAdminAllowlist) {
       parts.add(
         'أو أضف مستنداً بالمعرّف الخاص بك تحت مجموعة '
-            '«${DashboardConfig.adminAllowlistCollection}» في Firestore كبديل مسموح به، '
-            'مع الالتزام بقواعد الأمان على الخادم.',
+        '«${DashboardConfig.adminAllowlistCollection}» في Firestore كبديل مسموح به، '
+        'مع الالتزام بقواعد الأمان على الخادم.',
       );
     }
     return parts.join('\n\n');
   }
 
   String _statusLabel(ServiceStatus status) => switch (status) {
-        ServiceStatus.connected => 'متصل',
-        ServiceStatus.configured => 'مُفعّل في البناء (لم يُتحقق من نشره)',
-        ServiceStatus.error => 'خطأ في الاتصال',
-        ServiceStatus.unavailable => 'غير مفعّل',
-      };
+    ServiceStatus.connected => 'متصل',
+    ServiceStatus.configured => 'مُفعّل في البناء (لم يُتحقق من نشره)',
+    ServiceStatus.error => 'خطأ في الاتصال',
+    ServiceStatus.unavailable => 'غير مفعّل',
+  };
 
   String _statusTone(ServiceStatus status) => switch (status) {
-        ServiceStatus.connected => 'ok',
-        ServiceStatus.configured => 'warn',
-        ServiceStatus.error => 'error',
-        ServiceStatus.unavailable => 'off',
-      };
+    ServiceStatus.connected => 'ok',
+    ServiceStatus.configured => 'warn',
+    ServiceStatus.error => 'error',
+    ServiceStatus.unavailable => 'off',
+  };
 }
 
 class _InfoRow extends StatelessWidget {
