@@ -1,12 +1,12 @@
 {
-    "name": "quraan_admin_dashboard",
-    "short_name": "quraan_admin_dashboard",
+    "name": "لوحة إدارة تطبيق القرآن الكريم",
+    "short_name": "لوحة القرآن",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#F6F8F7",
+    "theme_color": "#1F6E5C",
+    "description": "لوحة إدارة عربية لتطبيق القرآن الكريم",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

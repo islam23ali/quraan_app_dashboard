@@ -18,18 +18,32 @@ lib/
     dashboard/    # نظرة عامة ببيانات حقيقية فقط
     app_config/   # إعدادات التطبيق (Domain + Repository + Form)
     features_management/ # إدارة ظهور/تفعيل/ترتيب الأقسام
-    notifications/# منشئ الإشعارات + السجل + واجهة Backend آمنة
-    analytics/    # واجهة جهّزت فقط (لا أرقام وهمية)
+    notifications/# منشئ الإشعارات + المعاينة + السجل + Navigation الآمن
     settings/     # إعدادات الاتصال واسم التطبيق
   firebase_options.dart  # مولّد رسمياً بـ flutterfire configure
-firestore.rules          # قواعد مقترحة (لم تُنشر)
-database.rules.json      # قواعد مقترحة (لم تُنشر)
-functions/               # هيكل Cloud Function آمنة لإرسال FCM v1 (لم تُنشر)
+assets/                 # صور وخطوط منسوخة من quraan_app (الهوية البصرية نفسها)
+firestore.rules          # قواعد منشورة على quraan-app-18d92
+database.rules.json      # قواعد مقترحة لـ RTDB (لم تُنشر)
+functions/               # Cloud Function آمنة لإرسال FCM v1 (لم تُنشر)
 .github/workflows/       # نشر يدوي على GitHub Pages (معطّل افتراضياً)
-docs/analytics_events.md # الأحداث المطلوبة مستقبلاً
+docs/remote_config_schema.md # المرجع الرسمي لـ Schema والـ Payload
 ```
 
 إدارة الحالة: **Riverpod 3.5 فقط**. التوجيه: **GoRouter 18**.
+
+### الهوية البصرية من تطبيق الموبايل
+نُسخت هذه الأصول من `quraan_app/assets` (دون تعديل التطبيق) واستُخدمت في شاشة الدخول،
+الشريط الجانبي، وترويسة النظرة العامة:
+
+| الملف في اللوحة | المصدر في `quraan_app` | الاستخدام |
+|---|---|---|
+| `assets/png/app_icon.png` | `assets/png/app_icon.png` | شعار اللوحة (الدخول، الشريط الجانبي، AppBar، النظرة العامة) |
+| `assets/png/img_bismillah.png` | `assets/png/img_bismillah.png` | البسملة ملوّنة بالذهبي الهادئ |
+| `assets/jpg/time.jpg` | `assets/jpg/time.jpg` | خلفية زخرفية خفيفة خلف شاشة الدخول وترويسة النظرة العامة |
+| `assets/fonts/font_*.ttf` | `assets/fonts/` | الخط العربي الموحّد مع التطبيق |
+
+المسارات مجمّعة في `lib/core/resources/app_assets.dart`، ومكوّنات العرض في
+`lib/core/widgets/brand_assets.dart`.
 
 ## التشغيل المحلي
 
@@ -37,8 +51,12 @@ docs/analytics_events.md # الأحداث المطلوبة مستقبلاً
 cd /Users/emad/StudioProjects/quraan_admin_dashboard
 flutter pub get
 flutter analyze
-flutter run -d chrome
+flutter run -d chrome --no-web-resources-cdn
 ```
+
+> `--no-web-resources-cdn` (مُضاف أيضاً لـ `.idea/runConfigurations/main_dart.xml` و
+> `web/flutter_bootstrap.js`) يجعل Flutter يحمّل CanvasKit من ملفات المشروع المحلية
+> بدل `www.gstatic.com`، لتجنّب شاشة بيضاء عند حجب CDN على بعض الشبكات.
 
 `lib/firebase_options.dart` مُولّد بالفعل لمشروع `quraan-app-18d92` (Web App: `quraan_admin_dashboard`).
 إذا أردت إعادة توليده:
@@ -50,7 +68,21 @@ flutterfire configure --project=quraan-app-18d92 --platforms=web --out=lib/fireb
 > ملف Firebase Web config **ليس** وسيلة حماية؛ الحماية الحقيقية في Custom Claims / Allowlist
 > وقواعد الأمان على الخادم.
 
-## إعدادات Firebase Console المطلوبة يدوياً
+## حالة الإعداد على `quraan-app-18d92` (تم فعلياً)
+
+- ✅ Authentication: مزوّد Email/Password مفعّل وحساب الأدمن موجود.
+- ✅ Cloud Firestore: قاعدة `(default)` أُنشئت في `europe-west1`.
+- ✅ `firestore.rules` **نُشرت** على المشروع.
+- ✅ صلاحية الأدمن مُنحت لحساب المالك عبر **Custom Claim `{"admin": true}`**
+  **و** مستند `admin_allowlist/<uid>` (`is_admin: true`) معاً.
+- ⬜ Realtime Database: **غير منشأة** (غير مطلوبة مع الخلفية الافتراضية `firestore`).
+- ⬜ Cloud Function `sendNotification`: **غير منشورة** (زر الإرسال يظل معطّلاً).
+- ⬜ قراءة الـ Config من تطبيق الموبايل: **غير مضافة** بعد.
+
+> عند تغيير صلاحية الأدمن لحساب جديد، استخدم Admin SDK أو Console ثم اضغط
+> «إعادة التحقق من الصلاحيات» أو أعد تسجيل الدخول ليُحدَّث الـ ID Token.
+
+## إعدادات Firebase Console عند إعادة التهيئة من الصفر
 
 1. **Authentication**: تفعيل مزوّد «Email/Password»، وإنشاء حساب الأدمن.
 2. **Cloud Firestore** و/أو **Realtime Database**: إنشاء قاعدة البيانات (اختر واحدة؛
@@ -68,13 +100,13 @@ flutterfire configure --project=quraan-app-18d92 --platforms=web --out=lib/fireb
    - بدون إحدى الطريقتين: اللوحة تفتح صفحة تعليمات الإعداد و**لا تسمح بأي كتابة**.
 4. **Hosting / GitHub Pages**: اختر واحدة عند النشر (انظر أسفل).
 
-## قواعد الأمان المقترحة
+## قواعد الأمان
 
-الملفات `firestore.rules` و`database.rules.json` مقترحة **ولم تُنشر**.
-راجع أسماء المسارات الفعلية في `lib/core/config/dashboard_config.dart` ثم:
+`firestore.rules` **منشورة** على المشروع. ملف `database.rules.json` ما زال مقترحاً
+ولم يُنشر لأن Realtime Database غير مُنشأة أصلاً. لإعادة نشر قواعد Firestore:
 
 ```bash
-firebase deploy --project=quraan-app-18d92 --only firestore:rules database:rules
+firebase deploy --project=quraan-app-18d92 --only firestore:rules
 ```
 
 القواعد تمنع القراءة العامة لبيانات الإشعارات وسجلات الإدارة، وتحصر الكتابة في
@@ -127,15 +159,18 @@ flutter build web --dart-define=NOTIFICATION_BACKEND_READY=true
 
 قبل ذلك تُحفظ المسودات فقط، ويظهر زر الإرسال معطّلاً برسالة توضيحية، ولا يُعرض
 أي نجاح وهمي. الجدولة الحقيقية غير منفّذة وتحتاج Backend موثوقاً.
+الإجراء المتاح عند الضغط على الإشعار هو `navigate` بمفاتيح مسموحة فقط
+(`home`, `quran`, `azkar`, `tasbeeh`, `ramadan`, `settings`)، والتنقل يُنفّذه تطبيق الموبايل.
+المرجع الكامل للـ Schema والـ Payload: `docs/remote_config_schema.md`.
 
 ## Build Web والنشر
 
 ```bash
 # محلياً
-flutter build web --release
+flutter build web --release --no-web-resources-cdn
 
 # على GitHub Pages (مسار المستودع مثال، عدّله)
-flutter build web --release --base-href=/quraan_admin_dashboard/
+flutter build web --release --no-web-resources-cdn --base-href=/quraan_admin_dashboard/
 ```
 
 - `.github/workflows/deploy-pages.yml` يعمل **يدوياً فقط** (`workflow_dispatch`) بعد
@@ -150,8 +185,6 @@ flutter build web --release --base-href=/quraan_admin_dashboard/
 
 - **مربوط فعلياً بـ Firebase**: تسجيل الدخول، التحقق من صلاحية الأدمن،
   قراءة/كتابة إعدادات التطبيق، إدارة الأقسام، سجل الإشعارات، سجل التدقيق، اسم التطبيق.
-- **واجهة فقط / غير مكتمل**: الإرسال الفعلي للإشعارات (ينتظر نشر الـ Function،
-  والـ Function المرفقة هيكل جاهز للمراجعة لم يُنشر ولم يُختبر)، شاشة Analytics
-  (Empty State + توثيق الأحداث)، الجدولة، Rollback.
+- **واجهة فقط / غير مكتمل**: الإرسال الفعلي للإشعارات (ينتظر تفعيل Blaze ونشر
+  الـ Function `sendNotification`)، الجدولة، Rollback. لا توجد واجهة Analytics.
 - **لا توجد بيانات وهمية** في أي شاشة متصلة بـ Firebase.
-# quraan_app_dashboard

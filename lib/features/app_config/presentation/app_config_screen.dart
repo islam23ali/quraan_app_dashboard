@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/dashboard_motion.dart';
+import '../../../core/widgets/dashboard_toast.dart';
 import '../../auth/data/admin_repository.dart';
 import '../data/app_config_repository.dart';
 import '../domain/app_config_model.dart';
@@ -26,11 +28,19 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
   final _ConfigTextControllers _controllers = _ConfigTextControllers();
   final TextEditingController _newFeatureKeyController =
       TextEditingController();
+  final TextEditingController _newSeasonalKeyController =
+      TextEditingController();
+  final TextEditingController _newSeasonalLabelController =
+      TextEditingController();
 
   bool _formInitialized = false;
   bool _isEmptyDraft = false;
   bool _isProcessing = false;
   bool _isSaving = false;
+  bool _isRefreshing = false;
+  bool _hasStaleDataWarning = false;
+  String? _readError;
+  String? _writeError;
 
   bool _appForceUpdate = false;
   bool _appIsDev = false;
@@ -46,6 +56,17 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
   bool _newFeatureEnabled = false;
   bool _obscureMapsApiKey = true;
   String? _featureKeyError;
+
+  Map<String, Map<String, dynamic>> _seasonalFeatures =
+      Map<String, Map<String, dynamic>>.from(
+        AppConfigModel.defaultSeasonalFeatures.map(
+          (key, entry) => MapEntry(key, Map<String, dynamic>.from(entry)),
+        ),
+      );
+  final Map<String, TextEditingController> _seasonalLabelControllers = {};
+  bool _newSeasonalEnabled = false;
+  String? _seasonalKeyError;
+  String? _seasonalLabelError;
   List<String> _validationErrors = const <String>[];
 
   /// آخر نسخة وصلت من البث (تُستخدم للبيانات الوصفية دون لمس حقول المستخدم).
@@ -64,21 +85,44 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
   void dispose() {
     _controllers.dispose();
     _newFeatureKeyController.dispose();
+    _newSeasonalKeyController.dispose();
+    _newSeasonalLabelController.dispose();
+    for (final controller in _seasonalLabelControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen<AsyncValue<AppConfigModel?>>(appConfigStreamProvider, (_, next) {
+      if (!mounted) return;
+      if (next.hasError) {
+        setState(() {
+          _readError = AppException.friendly(next.error!);
+          _latestStreamConfig = next.value ?? _latestStreamConfig;
+        });
+        return;
+      }
       final config = next.value;
-      if (config == null || !mounted) return;
+      if (config == null) return;
       setState(() {
+        _readError = null;
         _latestStreamConfig = config;
         if (!_formInitialized) {
           _applyConfigToForm(config);
           _baselineConfig = config;
           _formInitialized = true;
           _isEmptyDraft = false;
+          _hasStaleDataWarning = false;
+        } else if (_hasUnsavedLocalEdits()) {
+          // تعديلات محلية غير محفوظة: لا نستبدلها، ونُظهر تنبيه البيانات القديمة.
+          _hasStaleDataWarning = true;
+        } else {
+          _applyConfigToForm(config);
+          _baselineConfig = config;
+          _isEmptyDraft = false;
+          _hasStaleDataWarning = false;
         }
       });
     });
@@ -86,7 +130,7 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
     final configAsync = ref.watch(appConfigStreamProvider);
     final adminAsync = ref.watch(adminAccessProvider);
 
-    // تهيئة الحقول مرة واحدة فقط إن كانت البيانات متاحة بالفعل عند أول بناء.
+    // تهيئة الحقول عند توفر البيانات لأول مرة فقط.
     final currentStreamConfig = configAsync.value;
     if (currentStreamConfig != null) {
       _latestStreamConfig = currentStreamConfig;
@@ -141,11 +185,21 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
                               text: 'أنت تعدّل نموذجاً جديداً لم يُحفظ بعد؛ لن تُطبّق القيم على التطبيق إلا بعد الضغط على زر الحفظ.',
                               tone: 'info',
                             ),
-                          if (_formInitialized && configAsync.asError != null)
+                          if (_formInitialized && _hasStaleDataWarning)
+                            const InfoBanner(
+                              text: 'وصلت بيانات أحدث من الخادم، لكن تعديلاتك غير المحفوظة ما زالت في النموذج. احفظ تعديلاتك أو اضغط «تحديث من Firebase» لاستبدالها بالنسخة الأحدث.',
+                              tone: 'warn',
+                            ),
+                          if (_readError != null || configAsync.asError != null)
                             InfoBanner(
                               text:
-                                  'تعذّر تحديث الإعدادات من الخادم؛ التعديلات غير المحفوظة ما زالت محفوظة محلياً في النموذج. ${_streamErrorText(configAsync)}',
-                              tone: 'warn',
+                                  'تعذّر قراءة الإعدادات من Firebase: ${_readError ?? _streamErrorText(configAsync)}',
+                              tone: 'error',
+                            ),
+                          if (_writeError != null)
+                            InfoBanner(
+                              text: 'تعذّر حفظ الإعدادات: $_writeError',
+                              tone: 'error',
                             ),
                           ..._buildBody(
                             configAsync: configAsync,
@@ -169,46 +223,46 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'إعدادات التطبيق',
-                    style: TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    isWide
-                        ? 'إدارة روابط الخوادم وأوضاع التشغيل والمنصات والميزات والرسائل والإصدارات من مكان واحد.'
-                        : 'إدارة إعدادات تشغيل التطبيق ومزاياه ورسائله.',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppTheme.textSecondary,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
+        DashboardPageHeader(
+          title: 'إعدادات التطبيق',
+          eyebrow: 'التحكم عن بُعد',
+          subtitle: isWide
+              ? 'إدارة روابط الخوادم وأوضاع التشغيل والمنصات والميزات والرسائل والإصدارات من مكان واحد.'
+              : 'إدارة إعدادات تشغيل التطبيق ومزاياه ورسائله.',
+          icon: Icons.tune_rounded,
+          actions: [
             StatusBadge(
               label: canWrite ? 'الكتابة متاحة' : 'قراءة فقط',
               status: canWrite ? 'ok' : 'warn',
             ),
           ],
         ),
-        if (_metadataWidget() case final metadataWidget?) ...[
-          const SizedBox(height: 12),
-          metadataWidget,
-        ],
+        const SizedBox(height: 14),
+        DashboardEntrance(
+          delay: const Duration(milliseconds: 60),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey<String>('refresh_config_button'),
+                onPressed: _isProcessing || _isRefreshing
+                    ? null
+                    : _refreshFromServer,
+                icon: _isRefreshing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh),
+                label: const Text('تحديث من Firebase'),
+              ),
+              _metadataWidget() ?? const SizedBox.shrink(),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -216,19 +270,21 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
   Widget? _metadataWidget() {
     final metadata = _latestStreamConfig?.metadata ?? _baselineConfig?.metadata;
     if (metadata == null) return null;
-    final by = metadata.updatedByEmail.trim().isEmpty
-        ? 'غير معروف'
-        : metadata.updatedByEmail.trim();
+    final email = metadata.updatedByEmail.trim();
+    final by = email.isEmpty
+        ? (metadata.updatedByUid.trim().isEmpty
+              ? 'غير معروف'
+              : metadata.updatedByUid.trim())
+        : email;
     return Row(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Icon(Icons.history, size: 17, color: AppTheme.textSecondary),
         const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            'آخر تعديل: ${_formatMetadataDate(metadata)} بواسطة $by',
-            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-          ),
+        Text(
+          'آخر تعديل: ${_formatMetadataDate(metadata)} بواسطة $by',
+          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
         ),
       ],
     );
@@ -336,6 +392,8 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
         second: _buildIntegrationsSection(readOnly),
       ),
       const SizedBox(height: 16),
+      _buildSeasonalFeaturesSection(readOnly),
+      const SizedBox(height: 16),
       _AdaptivePair(
         first: _buildMessagesSection(readOnly),
         second: _buildVersionSection(readOnly),
@@ -421,7 +479,8 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
           _switchTile(
             keyName: 'app_show_dialog',
             title: 'إظهار نافذة الحوار',
-            subtitle: 'عرض النافذة التعريفية المخصصة داخل التطبيق.',
+            subtitle:
+                'إظهار شاشة التحديث داخل التطبيق؛ «تحديث» فقط مع التحديث الإجباري، أو «تحديث» + «لا، شكراً» بدونه. الصيانة تعرض شاشة الصيانة الحاجزة.',
             value: _appShowDialog,
             readOnly: readOnly,
             onChanged: (value) => _appShowDialog = value,
@@ -675,6 +734,274 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
         ),
       ],
     );
+  }
+
+  Widget _buildSeasonalFeaturesSection(bool readOnly) {
+    final orderedKeys = <String>[
+      ...AppConfigModel.fixedSeasonalKeys,
+      ..._seasonalFeatures.keys
+          .where((key) => !AppConfigModel.fixedSeasonalKeys.contains(key))
+          .toList()
+        ..sort(),
+    ];
+
+    return SectionCard(
+      title: 'المزايا الموسمية (Seasonal Features)',
+      subtitle: 'التحكم في المزايا المرتبطة بالمناسبات والمواسم مع الحفاظ على المفاتيح الثابتة.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const InfoBanner(
+            text: 'المفاتيح الخمسة الأساسية لا يمكن حذفها؛ يمكنك تعديل اسم العرض أو حالة التفعيل دون تغيير المفتاح الثابت، وإضافة مزايا موسمية مخصصة.',
+            tone: 'info',
+          ),
+          const SizedBox(height: 8),
+          ..._spacedChildren([
+            for (final key in orderedKeys)
+              if (_seasonalFeatures.containsKey(key))
+                _buildSeasonalFeatureRow(
+                  key: key,
+                  entry: _seasonalFeatures[key]!,
+                  readOnly: readOnly,
+                ),
+          ], 10),
+          const Divider(height: 24),
+          const Text(
+            'إضافة ميزة موسمية جديدة',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _configField(
+            fieldKey: 'new_seasonal_key',
+            controller: _newSeasonalKeyController,
+            label: 'المفتاح الثابت للميزة الموسمية',
+            hint: 'eid_adha_2027',
+            helperText: _seasonalKeyError == null
+                ? 'يبدأ بحرف إنجليزي صغير ثم أحرف صغيرة أو أرقام أو شرطة سفلية (_).'
+                : null,
+            errorText: _seasonalKeyError,
+            readOnly: readOnly,
+            onChanged: (_) => _clearSeasonalErrors(),
+          ),
+          const SizedBox(height: 14),
+          _configField(
+            fieldKey: 'new_seasonal_label',
+            controller: _newSeasonalLabelController,
+            label: 'اسم العرض بالعربية',
+            hint: 'عيد الأضحى ٢٠٢٧',
+            helperText: 'اختياري، حتى 80 حرفاً.',
+            errorText: _seasonalLabelError,
+            readOnly: readOnly,
+            ltr: false,
+            onChanged: (_) => _clearSeasonalErrors(),
+          ),
+          const SizedBox(height: 6),
+          _switchTile(
+            keyName: 'new_seasonal_enabled',
+            title: 'تفعيل الميزة الموسمية عند إضافتها',
+            value: _newSeasonalEnabled,
+            readOnly: readOnly,
+            onChanged: (value) => _newSeasonalEnabled = value,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              key: const ValueKey<String>('add_seasonal_feature_button'),
+              onPressed: readOnly ? null : _addSeasonalFeature,
+              icon: const Icon(Icons.add),
+              label: const Text('إضافة ميزة موسمية'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSeasonalFeatureRow({
+    required String key,
+    required Map<String, dynamic> entry,
+    required bool readOnly,
+  }) {
+    final isFixed = AppConfigModel.fixedSeasonalKeys.contains(key);
+    final enabled = entry['enabled'] == true;
+    final controller = _seasonalLabelController(key);
+    return Card(
+      key: ValueKey<String>('seasonal_card_$key'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: SwitchListTile(
+                    key: ValueKey<String>('seasonal_switch_$key'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      AppConfigModel.displaySeasonalLabel(key, entry),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '$key · ${enabled ? 'مفعّل' : 'معطّل'}${isFixed ? ' · ميزة أساسية' : ''}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: enabled
+                            ? AppTheme.success
+                            : AppTheme.textSecondary,
+                      ),
+                    ),
+                    value: enabled,
+                    onChanged: readOnly
+                        ? null
+                        : (value) => _updateSeasonalEnabled(key, value),
+                  ),
+                ),
+                if (!isFixed)
+                  IconButton(
+                    key: ValueKey<String>('remove_seasonal_$key'),
+                    tooltip: 'حذف الميزة الموسمية',
+                    onPressed: readOnly
+                        ? null
+                        : () => _removeSeasonalFeature(key),
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      color: AppTheme.danger,
+                    ),
+                  ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: 12,
+                end: 12,
+                bottom: 8,
+              ),
+              child: TextFormField(
+                key: ValueKey<String>('field_seasonal_label_$key'),
+                controller: controller,
+                enabled: !readOnly,
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.start,
+                onChanged: (value) => _updateSeasonalLabel(key, value),
+                decoration: InputDecoration(
+                  labelText: 'اسم العرض (اختياري)',
+                  helperText: 'تعديل الاسم لا يغيّر المفتاح الثابت "$key".',
+                  helperMaxLines: 2,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  TextEditingController _seasonalLabelController(String key) {
+    return _seasonalLabelControllers.putIfAbsent(key, () {
+      final label = _seasonalFeatures[key]?['label'];
+      return TextEditingController(text: label is String ? label : '');
+    });
+  }
+
+  void _updateSeasonalEnabled(String key, bool value) {
+    _updateLocalState(() {
+      final entry = Map<String, dynamic>.from(
+        _seasonalFeatures[key] ?? const {},
+      );
+      entry['enabled'] = value;
+      _seasonalFeatures[key] = entry;
+    });
+  }
+
+  void _updateSeasonalLabel(String key, String value) {
+    _updateLocalState(() {
+      final entry = Map<String, dynamic>.from(
+        _seasonalFeatures[key] ?? const {},
+      );
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) {
+        entry.remove('label');
+      } else {
+        entry['label'] = value;
+      }
+      _seasonalFeatures[key] = entry;
+    });
+  }
+
+  void _clearSeasonalErrors() {
+    if (_seasonalKeyError == null &&
+        _seasonalLabelError == null &&
+        _validationErrors.isEmpty) {
+      return;
+    }
+    setState(() {
+      _seasonalKeyError = null;
+      _seasonalLabelError = null;
+      _validationErrors = const <String>[];
+    });
+  }
+
+  void _addSeasonalFeature() {
+    final admin = ref.read(adminAccessProvider).value;
+    if (admin == null || !admin.canWrite || _isProcessing) return;
+
+    final key = _newSeasonalKeyController.text.trim();
+    final label = _newSeasonalLabelController.text.trim();
+    String? keyError;
+    String? labelError;
+    if (key.isEmpty) {
+      keyError = 'يرجى إدخال مفتاح الميزة الموسمية أولاً.';
+    } else if (!AppConfigModel.seasonalKeyPattern.hasMatch(key)) {
+      keyError = 'يجب أن يبدأ المفتاح بحرف إنجليزي صغير، ثم أحرف صغيرة أو أرقام أو شرطة سفلية (_) فقط.';
+    } else if (_seasonalFeatures.containsKey(key)) {
+      keyError = 'هذا المفتاح موجود بالفعل ولا يمكن تكراره.';
+    } else if (_seasonalFeatures.length >= AppConfigModel.maxSeasonalKeys) {
+      keyError =
+          'لا يمكن إضافة أكثر من ${AppConfigModel.maxSeasonalKeys} ميزة موسمية.';
+    }
+    if (label.length > AppConfigModel.maxSeasonalLabelLength) {
+      labelError =
+          'اسم العرض يجب ألا يتجاوز ${AppConfigModel.maxSeasonalLabelLength} حرفاً.';
+    }
+
+    if (keyError != null || labelError != null) {
+      setState(() {
+        _seasonalKeyError = keyError;
+        _seasonalLabelError = labelError;
+      });
+      return;
+    }
+
+    setState(() {
+      final entry = <String, dynamic>{'enabled': _newSeasonalEnabled};
+      if (label.isNotEmpty) entry['label'] = label;
+      _seasonalFeatures[key] = entry;
+      _seasonalLabelController(key).text = label;
+      _newSeasonalKeyController.clear();
+      _newSeasonalLabelController.clear();
+      _newSeasonalEnabled = false;
+      _seasonalKeyError = null;
+      _seasonalLabelError = null;
+      _validationErrors = const <String>[];
+    });
+  }
+
+  void _removeSeasonalFeature(String key) {
+    if (AppConfigModel.fixedSeasonalKeys.contains(key)) return;
+    _updateLocalState(() {
+      _seasonalFeatures.remove(key);
+      final controller = _seasonalLabelControllers.remove(key);
+      controller?.dispose();
+    });
   }
 
   Widget _buildIntegrationsSection(bool readOnly) {
@@ -1004,8 +1331,106 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
     _newFeatureKeyController.clear();
     _newFeatureEnabled = false;
     _featureKeyError = null;
+
+    _seasonalFeatures = Map<String, Map<String, dynamic>>.from(
+      config.seasonalFeatures.map(
+        (key, entry) => MapEntry(key, Map<String, dynamic>.from(entry)),
+      ),
+    );
+    for (final key in _seasonalLabelControllers.keys.toList()) {
+      if (!_seasonalFeatures.containsKey(key)) {
+        _seasonalLabelControllers.remove(key)?.dispose();
+      }
+    }
+    for (final entry in _seasonalFeatures.entries) {
+      final label = entry.value['label'];
+      _seasonalLabelController(entry.key).text = label is String ? label : '';
+    }
+    _newSeasonalKeyController.clear();
+    _newSeasonalLabelController.clear();
+    _newSeasonalEnabled = false;
+    _seasonalKeyError = null;
+    _seasonalLabelError = null;
+
     _obscureMapsApiKey = true;
     _validationErrors = const <String>[];
+  }
+
+  bool _hasUnsavedLocalEdits() {
+    if (!_formInitialized) return false;
+    if (_isEmptyDraft) return true;
+    final baseline = _baselineConfig;
+    if (baseline == null) return true;
+    final current = _buildModelFromForm();
+    if (current.api.toMap() != baseline.api.toMap() ||
+        current.appMode.toMap() != baseline.appMode.toMap() ||
+        current.android.toMap() != baseline.android.toMap() ||
+        current.ios.toMap() != baseline.ios.toMap() ||
+        current.features != baseline.features ||
+        current.integrations.toMap() != baseline.integrations.toMap() ||
+        current.messages.toMap() != baseline.messages.toMap() ||
+        current.version.toMap() != baseline.version.toMap() ||
+        current.seasonalFeatures != baseline.seasonalFeatures ||
+        current.unknownTopLevelKeys != baseline.unknownTopLevelKeys) {
+      return true;
+    }
+    return false;
+  }
+
+  void _applyServerConfig(AppConfigModel? config) {
+    setState(() {
+      _latestStreamConfig = config;
+      final target = config ?? AppConfigModel.empty();
+      _applyConfigToForm(target);
+      _baselineConfig = config;
+      _isEmptyDraft = config == null;
+      _formInitialized = true;
+      _hasStaleDataWarning = false;
+      _readError = null;
+      _writeError = null;
+    });
+  }
+
+  Future<void> _refreshFromServer() async {
+    if (_isProcessing || _isRefreshing) return;
+    if (_hasUnsavedLocalEdits()) {
+      if (!mounted) return;
+      final confirmed = await ConfirmDialog.confirm(
+        context: context,
+        title: 'تحديث الإعدادات من Firebase',
+        message: 'لديك تعديلات غير محفوظة في النموذج. هل تريد تجاهلها وتحميل أحدث نسخة من الخادم؟',
+        confirmLabel: 'تحديث وتجاهل التعديلات',
+        danger: true,
+      );
+      if (!mounted || !confirmed) return;
+    }
+
+    setState(() {
+      _isRefreshing = true;
+      _readError = null;
+    });
+    try {
+      final fresh = await ref
+          .read(appConfigRepositoryProvider)
+          .getConfig(forceServer: true);
+      if (!mounted) return;
+      _applyServerConfig(fresh);
+      ref.invalidate(appConfigStreamProvider);
+      _showSnackBar(
+        fresh == null
+            ? 'لا توجد إعدادات محفوظة على الخادم. تم تحميل نموذج فارغ.'
+            : 'تم تحديث الإعدادات من Firebase بنجاح.',
+      );
+    } catch (error) {
+      final message = AppException.friendly(error);
+      if (mounted) setState(() => _readError = message);
+      _showSnackBar(
+        'تعذّر تحديث الإعدادات من Firebase: $message',
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
   }
 
   void _updateLocalState(VoidCallback update) {
@@ -1050,10 +1475,12 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
       return;
     }
     final target =
-        _latestStreamConfig ?? _baselineConfig ?? AppConfigModel.empty();
+        _baselineConfig ?? _latestStreamConfig ?? AppConfigModel.empty();
     setState(() {
       _applyConfigToForm(target);
       _baselineConfig = target;
+      _hasStaleDataWarning = false;
+      _writeError = null;
       if (_latestStreamConfig != null) _isEmptyDraft = false;
     });
     _showSnackBar('تمت إعادة التعديلات غير المحفوظة إلى آخر نسخة متاحة.');
@@ -1092,9 +1519,14 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
   }
 
   AppConfigModel _buildModelFromForm() {
-    final source = _latestStreamConfig ?? _baselineConfig;
+    final source = _baselineConfig ?? _latestStreamConfig;
     final features = Map<String, bool>.from(_features)
       ..putIfAbsent('enable_payment', () => false);
+    final seasonal = <String, Map<String, dynamic>>{
+      for (final entry in _seasonalFeatures.entries)
+        entry.key: Map<String, dynamic>.from(entry.value)
+          ..['enabled'] = entry.value['enabled'] == true,
+    };
 
     return AppConfigModel(
       api: ApiConfig(
@@ -1143,6 +1575,7 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
         androidStoreUrl: _controllers.versionAndroidStoreUrl.text.trim(),
         iosStoreUrl: _controllers.versionIosStoreUrl.text.trim(),
       ),
+      seasonalFeatures: seasonal,
       metadata: source?.metadata,
       unknownTopLevelKeys: Map<String, dynamic>.from(
         source?.unknownTopLevelKeys ?? const <String, dynamic>{},
@@ -1183,6 +1616,7 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
     setState(() {
       _isProcessing = true;
       _validationErrors = const <String>[];
+      _writeError = null;
     });
 
     try {
@@ -1204,18 +1638,20 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
       if (!mounted) return;
       setState(() => _isSaving = true);
 
-      await ref
+      final saved = await ref
           .read(appConfigRepositoryProvider)
           .saveConfig(previous: previous, next: next, admin: admin);
 
       if (!mounted) return;
-      setState(() {
-        _baselineConfig = next;
-        _isEmptyDraft = false;
-      });
-      _showSnackBar('تم حفظ الإعدادات بنجاح.');
+      // إعادة بناء النموذج من الحالة الموثوقة التي قرئت من الخادم بعد الحفظ،
+      // حتى لا يبقى FieldValue.serverTimestamp() في النسخة المرجعية.
+      _applyServerConfig(saved ?? next);
+      ref.invalidate(appConfigStreamProvider);
+      _showSnackBar('تم حفظ الإعدادات بنجاح وتم تحديثها من الخادم.');
     } catch (error) {
-      _showSnackBar(AppException.friendly(error), isError: true);
+      final message = AppException.friendly(error);
+      if (mounted) setState(() => _writeError = message);
+      _showSnackBar(message, isError: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -1246,14 +1682,11 @@ class _AppConfigScreenState extends ConsumerState<AppConfigScreen> {
 
   void _showSnackBar(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: isError ? AppTheme.danger : null,
-        ),
-      );
+    if (isError) {
+      DashboardToast.error(context, message);
+    } else {
+      DashboardToast.success(context, message);
+    }
   }
 }
 

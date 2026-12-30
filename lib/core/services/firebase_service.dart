@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -29,17 +28,17 @@ class FirebaseService {
   static FirebaseFirestore get firestore => FirebaseFirestore.instance;
   static FirebaseAuth get auth => FirebaseAuth.instance;
   static FirebaseDatabase get database => FirebaseDatabase.instance;
-  static FirebaseAnalytics get analytics => FirebaseAnalytics.instance;
 
   /// فحص فعلي للخدمات المُستخدمة فقط عند فتح شاشة «إعدادات الاتصال».
   /// لا يُعرض كـ «خطأ» ما لم يُهيّأ أصلاً (مثل RTDB عند استخدام Firestore).
   static Future<Map<String, ServiceStatus>> probeServices() async {
     final result = <String, ServiceStatus>{
-      'Firebase Core': _initialized ? ServiceStatus.connected : ServiceStatus.error,
+      'Firebase Core': _initialized
+          ? ServiceStatus.connected
+          : ServiceStatus.error,
       'Authentication': ServiceStatus.unavailable,
       'Cloud Firestore': ServiceStatus.unavailable,
       'Realtime Database': ServiceStatus.unavailable,
-      'Analytics': ServiceStatus.unavailable,
       // مُعدّ في البناء فقط؛ نجاح الإرسال لا يُؤكّد إلا من استجابة الـ Function.
       'Notification Backend': DashboardConfig.notificationBackendReady
           ? ServiceStatus.configured
@@ -48,7 +47,10 @@ class FirebaseService {
 
     if (DashboardConfig.useRealtimeConfig) {
       try {
-        await database.ref(DashboardConfig.appConfigRtdbPath).limitToFirst(1).get();
+        await database
+            .ref(DashboardConfig.appConfigRtdbPath)
+            .limitToFirst(1)
+            .get();
         result['Realtime Database'] = ServiceStatus.connected;
       } catch (_) {
         result['Realtime Database'] = ServiceStatus.error;
@@ -64,13 +66,6 @@ class FirebaseService {
       } catch (_) {
         result['Cloud Firestore'] = ServiceStatus.error;
       }
-    }
-
-    try {
-      await analytics.setAnalyticsCollectionEnabled(true);
-      result['Analytics'] = ServiceStatus.connected;
-    } catch (_) {
-      result['Analytics'] = ServiceStatus.error;
     }
 
     try {

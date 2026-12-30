@@ -5,7 +5,9 @@ import '../../../core/config/dashboard_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/providers/app_name_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_assets.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/dashboard_motion.dart';
 import '../data/admin_repository.dart';
 
 /// شاشة دخول المشرفين بالعربية مع توضيح طريقة منح الصلاحية لغير الأدمن.
@@ -25,6 +27,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isSigningOut = false;
   bool _obscurePassword = true;
   String? _errorMessage;
+  bool _credentialError = false;
 
   static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -57,10 +60,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _credentialError = false;
     });
 
     try {
-      await ref.read(adminRepositoryProvider).signIn(
+      await ref
+          .read(adminRepositoryProvider)
+          .signIn(
             email: _emailController.text.trim(),
             password: _passwordController.text,
           );
@@ -68,11 +74,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ref.invalidate(adminAccessProvider);
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMessage = AppException.friendly(e));
+        setState(() {
+          _errorMessage = AppException.friendly(e);
+          _credentialError = AppException.isCredentialError(e);
+        });
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _clearError() {
+    if (_errorMessage == null && !_credentialError) return;
+    setState(() {
+      _errorMessage = null;
+      _credentialError = false;
+    });
   }
 
   Future<void> _signOut() async {
@@ -111,16 +128,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: AppTheme.background,
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: cardContent,
+        body: AppBackground(
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: DashboardEntrance(
+                    duration: const Duration(milliseconds: 420),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppTheme.surface,
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: AppTheme.elevatedShadow,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              top: 0,
+                              right: 0,
+                              left: 0,
+                              child: Container(
+                                height: 4,
+                                color: AppTheme.accentGold,
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(28),
+                              child: cardContent,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -132,25 +175,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Widget _buildHeader({
-    required IconData icon,
+    IconData? icon,
     required String title,
     required String subtitle,
+    bool showBismillah = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Center(
-          child: Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: AppTheme.primarySoft,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Icon(icon, size: 36, color: AppTheme.primary),
-          ),
+          child: icon == null
+              ? const AppLogo(size: 72, radius: 20)
+              : Container(
+                  width: 70,
+                  height: 70,
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.primaryGradient,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.primary.withValues(alpha: 0.28),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Icon(icon, size: 36, color: Colors.white),
+                ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
+        if (showBismillah) ...[
+          const BismillahBanner(height: 42),
+          const SizedBox(height: 10),
+        ],
         Text(
           title,
           textAlign: TextAlign.center,
@@ -174,6 +231,49 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
+  Widget _buildLoginErrorBanner(String message) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.danger.withValues(alpha: 0.09),
+        border: Border.all(color: AppTheme.danger.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline, size: 22, color: AppTheme.danger),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'تعذّر تسجيل الدخول',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.danger,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppTheme.danger,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLoginForm(String appName, AsyncValue<AdminAccess> adminAsync) {
     final stateError = adminAsync.error;
     return Form(
@@ -182,15 +282,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildHeader(
-            icon: Icons.menu_book_rounded,
             title: appName,
             subtitle: 'تسجيل دخول المشرفين — أدخل بيانات حسابك للمتابعة',
+            showBismillah: true,
           ),
           const SizedBox(height: 24),
-          if (_errorMessage != null)
-            InfoBanner(text: _errorMessage!, tone: 'error'),
+          if (_errorMessage != null) _buildLoginErrorBanner(_errorMessage!),
           if (stateError != null && _errorMessage == null) ...[
-            InfoBanner(text: AppException.friendly(stateError), tone: 'error'),
+            _buildLoginErrorBanner(AppException.friendly(stateError)),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -207,6 +306,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             textDirection: TextDirection.ltr,
+            autofillHints: const [AutofillHints.username],
+            onChanged: (_) => _clearError(),
             validator: _validateEmail,
             decoration: const InputDecoration(
               labelText: 'البريد الإلكتروني',
@@ -221,11 +322,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             obscureText: _obscurePassword,
             textInputAction: TextInputAction.done,
             textDirection: TextDirection.ltr,
+            autofillHints: const [AutofillHints.password],
+            onChanged: (_) => _clearError(),
             onFieldSubmitted: (_) {
               if (!_isLoading) _submit();
             },
             validator: _validatePassword,
             decoration: InputDecoration(
+              errorText: _credentialError
+                  ? 'تحقّق من البريد الإلكتروني وكلمة المرور'
+                  : null,
               labelText: 'كلمة المرور',
               prefixIcon: const Icon(Icons.lock_outline),
               suffixIcon: IconButton(
@@ -265,10 +371,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             const Center(
               child: Text(
                 'جارٍ التحقق من حالة الجلسة الحالية...',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppTheme.textSecondary,
-                ),
+                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
               ),
             ),
           ],
@@ -298,15 +401,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ),
         const SizedBox(height: 20),
         const InfoBanner(
-          text:
-              'لا يمكنك فتح لوحة الإدارة أو تعديل أي إعداد قبل منح صلاحية الأدمن لهذا الحساب. اطلب من مالك المشروع تفعيل أحد الخيارين التاليين:',
+          text: 'لا يمكنك فتح لوحة الإدارة أو تعديل أي إعداد قبل منح صلاحية الأدمن لهذا الحساب. اطلب من مالك المشروع تفعيل أحد الخيارين التاليين:',
           tone: 'warn',
         ),
         if (error != null)
-          InfoBanner(
-            text: AppException.friendly(error),
-            tone: 'error',
-          ),
+          InfoBanner(text: AppException.friendly(error), tone: 'error'),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(16),
@@ -371,10 +470,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 const SizedBox(height: 10),
                 const Text(
                   'ملاحظة: تفعيل القائمة البيضاء (admin_allowlist) معطّل حالياً في إعدادات اللوحة.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                 ),
               ],
               if (uid != null && uid.isNotEmpty) ...[

@@ -4,9 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/dashboard_config.dart';
 import '../../../core/providers/firebase_status_provider.dart';
+import '../../../core/resources/app_assets.dart';
 import '../../../core/services/firebase_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_assets.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/dashboard_motion.dart';
 import '../../app_config/data/app_config_repository.dart';
 import '../../app_config/domain/app_config_model.dart';
 import '../../features_management/data/features_repository.dart';
@@ -29,98 +32,320 @@ class DashboardScreen extends ConsumerWidget {
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1360),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'نظرة عامة',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
+              _buildHeroBanner(configAsync, firebaseStatusAsync),
+              const SizedBox(height: 16),
+              DashboardEntrance(
+                delay: const Duration(milliseconds: 60),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    DashboardQuickAction(
+                      label: 'إعدادات التطبيق',
+                      icon: Icons.tune,
+                      highlighted: true,
+                      delay: const Duration(milliseconds: 70),
+                      onPressed: () => router.go('/app-config'),
                     ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'ملخص حيّ لإعدادات التطبيق وسجل الإشعارات وحالة خدمات Firebase',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.textSecondary,
+                    DashboardQuickAction(
+                      label: 'إدارة الأقسام',
+                      icon: Icons.view_list_outlined,
+                      delay: const Duration(milliseconds: 100),
+                      onPressed: () => router.go('/features'),
                     ),
-                  ),
-                ],
+                    DashboardQuickAction(
+                      label: 'فتح الإشعارات',
+                      icon: Icons.notifications_outlined,
+                      delay: const Duration(milliseconds: 130),
+                      onPressed: () => router.go('/notifications'),
+                    ),
+                  ],
+                ),
               ),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  FilledButton.icon(
-                    onPressed: () => router.go('/app-config'),
-                    icon: const Icon(Icons.tune, size: 18),
-                    label: const Text('إعدادات التطبيق'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => router.go('/features'),
-                    icon: const Icon(Icons.view_list_outlined, size: 18),
-                    label: const Text('إدارة الأقسام'),
-                  ),
-                ],
+              const SizedBox(height: 18),
+              _buildStatStrip(
+                configAsync: configAsync,
+                notificationsAsync: notificationsAsync,
+                featuresAsync: featuresAsync,
+                firebaseStatusAsync: firebaseStatusAsync,
+              ),
+              const SizedBox(height: 18),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final maxWidth = constraints.maxWidth;
+                  final twoColumns = maxWidth >= 980;
+                  final cardWidth = twoColumns ? (maxWidth - 16) / 2 : maxWidth;
+
+                  final cards = <Widget>[
+                    SizedBox(
+                      width: cardWidth,
+                      child: _buildConfigCard(ref, context, configAsync),
+                    ),
+                    SizedBox(
+                      width: cardWidth,
+                      child: _buildFirebaseStatusCard(ref, firebaseStatusAsync),
+                    ),
+                    SizedBox(
+                      width: cardWidth,
+                      child: _buildNotificationsCard(
+                        context,
+                        notificationsAsync,
+                      ),
+                    ),
+                    SizedBox(
+                      width: cardWidth,
+                      child: _buildFeaturesCard(context, featuresAsync),
+                    ),
+                  ];
+
+                  return Wrap(spacing: 16, runSpacing: 16, children: cards);
+                },
               ),
             ],
           ),
-          const SizedBox(height: 20),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final maxWidth = constraints.maxWidth;
-              final twoColumns = maxWidth >= 980;
-              final cardWidth = twoColumns
-                  ? (maxWidth - 16) / 2
-                  : maxWidth;
-
-              return Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: [
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildConfigCard(ref, context, configAsync),
-                  ),
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildFirebaseStatusCard(
-                      ref,
-                      firebaseStatusAsync,
-                    ),
-                  ),
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildNotificationsCard(
-                      context,
-                      notificationsAsync,
-                    ),
-                  ),
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildFeaturesCard(
-                      context,
-                      featuresAsync,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
+        ),
       ),
+    );
+  }
+
+  /// ترويسة زمردية بصورة التطبيق والبسملة من أصول الموبايل مع حالة حيّة.
+  Widget _buildHeroBanner(
+    AsyncValue<AppConfigModel?> configAsync,
+    AsyncValue<Map<String, ServiceStatus>> firebaseStatusAsync,
+  ) {
+    final config = configAsync.value;
+    final statusMap = firebaseStatusAsync.value;
+    final connectedCount =
+        statusMap?.values
+            .where((status) => status == ServiceStatus.connected)
+            .length ??
+        0;
+
+    String statusLabel;
+    Color statusColor;
+    if (config?.appMode.isMaintenance ?? false) {
+      statusLabel = 'وضع الصيانة مفعّل';
+      statusColor = AppTheme.accentGold;
+    } else if (config?.appMode.forceUpdate ?? false) {
+      statusLabel = 'التحديث الإجباري مفعّل';
+      statusColor = AppTheme.accentGold;
+    } else if (config != null) {
+      statusLabel = 'التطبيق يعمل بصورة طبيعية';
+      statusColor = const Color(0xFF7BE0B6);
+    } else {
+      statusLabel = 'جارٍ تحميل إعدادات التطبيق';
+      statusColor = Colors.white70;
+    }
+
+    return DashboardEntrance(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 158),
+          decoration: BoxDecoration(
+            gradient: AppTheme.primaryGradient,
+            boxShadow: AppTheme.elevatedShadow,
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                top: -80,
+                left: -50,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 250,
+                    height: 250,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.06),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: -120,
+                right: 60,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 280,
+                    height: 280,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppTheme.accentGold.withValues(alpha: 0.10),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 20,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.95),
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.14),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: const AppLogo(size: 56, radius: 13),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const BismillahBanner(
+                            height: 32,
+                            color: AppTheme.accentGold,
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'نظرة عامة',
+                            style: TextStyle(
+                              fontFamily: AppAssets.fontBold,
+                              fontSize: 23,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'ملخص حيّ لإعدادات التطبيق وسجل الإشعارات وحالة خدمات Firebase',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white.withValues(alpha: 0.78),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _HeroStatusPill(
+                                label: statusLabel,
+                                color: statusColor,
+                              ),
+                              _HeroStatusPill(
+                                label: 'خدمات متصلة: $connectedCount',
+                                color: Colors.white70,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatStrip({
+    required AsyncValue<AppConfigModel?> configAsync,
+    required AsyncValue<List<NotificationDraft>> notificationsAsync,
+    required AsyncValue<List<FeatureItem>> featuresAsync,
+    required AsyncValue<Map<String, ServiceStatus>> firebaseStatusAsync,
+  }) {
+    final config = configAsync.value;
+    final sentNotifications = (notificationsAsync.value ?? const [])
+        .where((n) => n.status == NotificationStatus.sent)
+        .length;
+    final featuresCount = featuresAsync.value?.length;
+    final statusMap = firebaseStatusAsync.value;
+    final connected =
+        statusMap?.values.where((s) => s == ServiceStatus.connected).length ??
+        0;
+
+    final configValue = switch (configAsync) {
+      AsyncLoading() => 'جارٍ الفحص',
+      AsyncData(:final value) => value == null ? 'غير موجود' : 'موجود',
+      AsyncError() => 'تعذّر القراءة',
+    };
+
+    var modeValue = 'طبيعي';
+    var modeTone = 'success';
+    if (config?.appMode.isMaintenance ?? false) {
+      modeValue = 'صيانة';
+      modeTone = 'warning';
+    } else if (config?.appMode.forceUpdate ?? false) {
+      modeValue = 'تحديث إجباري';
+      modeTone = 'warning';
+    }
+
+    final tiles = <Widget>[
+      DashboardStatTile(
+        label: 'مستند الإعدادات',
+        value: configValue,
+        caption:
+            '${DashboardConfig.appConfigCollection}/${DashboardConfig.appConfigDocument}',
+        icon: Icons.tune_rounded,
+        tone: config == null ? 'warning' : 'success',
+        delay: const Duration(milliseconds: 100),
+      ),
+      DashboardStatTile(
+        label: 'وضع التطبيق',
+        value: modeValue,
+        caption: 'الصيانة والتحديث الإجباري',
+        icon: Icons.wifi_tethering_outlined,
+        tone: modeTone,
+        delay: const Duration(milliseconds: 145),
+      ),
+      DashboardStatTile(
+        label: 'الإشعارات المرسلة',
+        value: '$sentNotifications',
+        caption: 'من سجل الإرسال في Firebase',
+        icon: Icons.send_rounded,
+        tone: 'gold',
+        delay: const Duration(milliseconds: 190),
+      ),
+      DashboardStatTile(
+        label: 'الأقسام المسجّلة',
+        value: featuresCount == null ? '—' : '$featuresCount',
+        caption: statusMap == null
+            ? 'خدمات Firebase: جارٍ الفحص'
+            : 'خدمات Firebase متصلة: $connected',
+        icon: Icons.widgets_outlined,
+        tone: 'info',
+        delay: const Duration(milliseconds: 235),
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 1040
+            ? 4
+            : (constraints.maxWidth >= 580 ? 2 : 1);
+        final gap = 12.0;
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final tile in tiles) SizedBox(width: width, child: tile),
+          ],
+        );
+      },
     );
   }
 
@@ -147,8 +372,10 @@ class DashboardScreen extends ConsumerWidget {
     final missingContent = _buildMissingConfigContent(context);
 
     return SectionCard(
-      title: 'إعدادات التطبيق ووضع التشغيل',
-      subtitle: 'وضع الصيانة والتحديث الإجباري وآخر تعديل',
+      title: 'حالة إعدادات التطبيق',
+      subtitle: 'وجود المستند ووضع الصيانة والتحديث الإجباري وآخر تعديل',
+      icon: Icons.tune_rounded,
+      delay: const Duration(milliseconds: 260),
       trailing: IconButton(
         tooltip: 'تحديث الإعدادات',
         icon: const Icon(Icons.refresh, size: 20),
@@ -166,11 +393,7 @@ class DashboardScreen extends ConsumerWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const StatusBadge(label: 'المستند موجود', status: 'ok'),
-                ],
-              ),
+              const StatusBadge(label: 'المستند موجود', status: 'ok'),
               const SizedBox(height: 14),
               _StatusLine(
                 label: 'وضع الصيانة',
@@ -182,12 +405,6 @@ class DashboardScreen extends ConsumerWidget {
                 label: 'التحديث الإجباري (Force Update)',
                 badgeLabel: mode.forceUpdate ? 'مفعّل' : 'غير مفعّل',
                 badgeStatus: mode.forceUpdate ? 'warn' : 'ok',
-              ),
-              const SizedBox(height: 10),
-              _StatusLine(
-                label: 'وضع التطوير (Dev Mode)',
-                badgeLabel: mode.isDev ? 'مفعّل' : 'غير مفعّل',
-                badgeStatus: mode.isDev ? 'info' : 'off',
               ),
               if (mode.isMaintenance) ...[
                 const SizedBox(height: 14),
@@ -203,196 +420,59 @@ class DashboardScreen extends ConsumerWidget {
                   tone: 'warn',
                 ),
               ],
-              if (metadata != null) ...[
-                const SizedBox(height: 12),
-                const Divider(height: 16, color: AppTheme.border),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.schedule_outlined,
-                      size: 16,
-                      color: AppTheme.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        metadata.updatedAt != null
-                            ? 'آخر تعديل: ${_formatDateTime(metadata.updatedAt!)}'
-                            : 'آخر تعديل: غير متوفر',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.textSecondary,
-                        ),
+              const SizedBox(height: 12),
+              const Divider(height: 16, color: AppTheme.border),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.schedule_outlined,
+                    size: 16,
+                    color: AppTheme.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      metadata?.updatedAt != null
+                          ? 'آخر تعديل: ${_formatDateTime(metadata!.updatedAt!)}'
+                          : 'آخر تعديل: غير متوفر',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
                       ),
                     ),
-                  ],
-                ),
-                if (metadata.updatedByEmail.trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      const Text(
-                        'بواسطة:',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          metadata.updatedByEmail,
-                          textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.right,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildNotificationsCard(
-    BuildContext context,
-    AsyncValue<List<NotificationDraft>> notificationsAsync,
-  ) {
-    return SectionCard(
-      title: 'الإشعارات',
-      subtitle: 'سجل الإشعارات المحفوظة في Firestore',
-      trailing: TextButton(
-        onPressed: () => GoRouter.of(context).go('/notifications'),
-        child: const Text('فتح الإشعارات'),
-      ),
-      child: AsyncStateView<List<NotificationDraft>>(
-        asyncValue: notificationsAsync,
-        emptyBuilder: const Padding(
-          padding: EdgeInsets.symmetric(vertical: 16),
-          child: Text(
-            'لا توجد سجلات',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textSecondary,
-            ),
-          ),
-        ),
-        builder: (notifications) {
-          if (notifications.isEmpty) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text(
-                'لا توجد سجلات',
-                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
               ),
-            );
-          }
-          final recent = notifications.take(5).toList();
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'عدد السجلات: ${notifications.length}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              for (final item in recent)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          item.title.isEmpty ? 'إشعار بدون عنوان' : item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      StatusBadge(
-                        label: item.status.label,
-                        status: _notificationBadgeStatus(item.status),
-                      ),
-                    ],
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Text(
+                    'بواسطة:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildFeaturesCard(
-    BuildContext context,
-    AsyncValue<List<FeatureItem>> featuresAsync,
-  ) {
-    return SectionCard(
-      title: 'إدارة الأقسام',
-      subtitle: 'الأقسام والمزايا المسجلة في التطبيق',
-      trailing: TextButton(
-        onPressed: () => GoRouter.of(context).go('/features'),
-        child: const Text('فتح الأقسام'),
-      ),
-      child: AsyncStateView<List<FeatureItem>>(
-        asyncValue: featuresAsync,
-        emptyBuilder: const Padding(
-          padding: EdgeInsets.symmetric(vertical: 16),
-          child: Text(
-            'لا توجد أقسام مسجلة حالياً',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textSecondary,
-            ),
-          ),
-        ),
-        builder: (features) {
-          if (features.isEmpty) {
-            return const Text(
-              'لا توجد أقسام مسجلة حالياً',
-              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-            );
-          }
-          final visibleCount = features.where((f) => f.isVisible).length;
-          final enabledCount = features.where((f) => f.isEnabled).length;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _StatusLine(
-                label: 'إجمالي الأقسام',
-                badgeLabel: '${features.length}',
-                badgeStatus: 'info',
-              ),
-              const SizedBox(height: 10),
-              _StatusLine(
-                label: 'الأقسام الظاهرة للمستخدم',
-                badgeLabel: '$visibleCount',
-                badgeStatus: 'ok',
-              ),
-              const SizedBox(height: 10),
-              _StatusLine(
-                label: 'الأقسام المفعّلة',
-                badgeLabel: '$enabledCount',
-                badgeStatus: 'ok',
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      (metadata?.updatedByEmail.trim().isNotEmpty ?? false)
+                          ? metadata!.updatedByEmail
+                          : 'غير متوفر',
+                      textDirection:
+                          (metadata?.updatedByEmail.trim().isNotEmpty ?? false)
+                          ? TextDirection.ltr
+                          : TextDirection.rtl,
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           );
@@ -406,8 +486,11 @@ class DashboardScreen extends ConsumerWidget {
     AsyncValue<Map<String, ServiceStatus>> firebaseStatusAsync,
   ) {
     return SectionCard(
-      title: 'حالة خدمات Firebase',
+      title: 'حالة اتصال Firebase',
       subtitle: 'نتيجة الفحص المباشر لخدمات المشروع',
+      icon: Icons.cloud_done_outlined,
+      accentColor: AppTheme.info,
+      delay: const Duration(milliseconds: 300),
       trailing: IconButton(
         tooltip: 'إعادة فحص الخدمات',
         icon: const Icon(Icons.refresh, size: 20),
@@ -442,6 +525,142 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
+  Widget _buildNotificationsCard(
+    BuildContext context,
+    AsyncValue<List<NotificationDraft>> notificationsAsync,
+  ) {
+    return SectionCard(
+      title: 'آخر الإشعارات المرسلة',
+      subtitle: 'أحدث الإشعارات التي تم إرسالها بنجاح',
+      icon: Icons.notifications_none_rounded,
+      accentColor: AppTheme.accentGold,
+      delay: const Duration(milliseconds: 340),
+      trailing: TextButton(
+        onPressed: () => GoRouter.of(context).go('/notifications'),
+        child: const Text('فتح الإشعارات'),
+      ),
+      child: AsyncStateView<List<NotificationDraft>>(
+        asyncValue: notificationsAsync,
+        emptyBuilder: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Text(
+            'لا توجد إشعارات مرسلة بعد',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ),
+        builder: (notifications) {
+          final sent = notifications
+              .where((n) => n.status == NotificationStatus.sent)
+              .take(5)
+              .toList();
+          if (sent.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'لا توجد إشعارات مرسلة بعد',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final item in sent)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title.isEmpty
+                                  ? 'إشعار بدون عنوان'
+                                  : item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            if (item.createdAt != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                _formatDateTime(item.createdAt!),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      StatusBadge(
+                        label: item.status.label,
+                        status: _notificationBadgeStatus(item.status),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildFeaturesCard(
+    BuildContext context,
+    AsyncValue<List<FeatureItem>> featuresAsync,
+  ) {
+    return SectionCard(
+      title: 'إدارة الأقسام',
+      subtitle: 'عدد الأقسام المسجلة في التطبيق',
+      icon: Icons.view_list_outlined,
+      accentColor: AppTheme.success,
+      delay: const Duration(milliseconds: 380),
+      trailing: TextButton(
+        onPressed: () => GoRouter.of(context).go('/features'),
+        child: const Text('فتح الأقسام'),
+      ),
+      child: AsyncStateView<List<FeatureItem>>(
+        asyncValue: featuresAsync,
+        emptyBuilder: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Text(
+            'لا توجد أقسام مسجلة حالياً',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ),
+        builder: (features) {
+          return _StatusLine(
+            label: 'عدد Features المسجلة',
+            badgeLabel: '${features.length}',
+            badgeStatus: features.isEmpty ? 'off' : 'info',
+          );
+        },
+      ),
+    );
+  }
+
   static String _formatDateTime(DateTime value) {
     final local = value.toLocal();
     String twoDigits(int n) => n.toString().padLeft(2, '0');
@@ -464,18 +683,17 @@ class DashboardScreen extends ConsumerWidget {
       'Authentication' => 'المصادقة (Authentication)',
       'Cloud Firestore' => 'قاعدة بيانات Firestore',
       'Realtime Database' => 'قاعدة البيانات الفورية (RTDB)',
-      'Analytics' => 'التحليلات (Analytics)',
       'Notification Backend' => 'خادم الإشعارات',
       _ => key,
     };
   }
 
   static String _serviceStatusLabel(ServiceStatus status) => switch (status) {
-        ServiceStatus.connected => 'متصل',
-        ServiceStatus.configured => 'مُفعّل في البناء',
-        ServiceStatus.error => 'خطأ في الاتصال',
-        ServiceStatus.unavailable => 'غير متاح / غير مفعّل',
-      };
+    ServiceStatus.connected => 'متصل',
+    ServiceStatus.configured => 'مُفعّل في البناء',
+    ServiceStatus.error => 'خطأ في الاتصال',
+    ServiceStatus.unavailable => 'غير متاح / غير مفعّل',
+  };
 
   static String _serviceBadgeStatus(ServiceStatus status) {
     return switch (status) {
@@ -484,6 +702,44 @@ class DashboardScreen extends ConsumerWidget {
       ServiceStatus.error => 'error',
       ServiceStatus.unavailable => 'off',
     };
+  }
+}
+
+class _HeroStatusPill extends StatelessWidget {
+  const _HeroStatusPill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.20)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -505,10 +761,7 @@ class _StatusLine extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppTheme.textPrimary,
-            ),
+            style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary),
           ),
         ),
         const SizedBox(width: 8),

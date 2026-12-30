@@ -33,7 +33,8 @@ class FeatureItem {
       isVisible: data['is_visible'] == true,
       isEnabled: data['is_enabled'] == true,
       sortOrder: (data['sort_order'] as num?)?.toInt() ?? 0,
-      platforms: (data['platforms'] as List<dynamic>?)
+      platforms:
+          (data['platforms'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const <String>[],
@@ -50,14 +51,14 @@ class FeatureItem {
   }
 
   Map<String, dynamic> toMap({bool includeUpdatedAt = true}) => {
-        'title': title.trim(),
-        'description': description.trim(),
-        'is_visible': isVisible,
-        'is_enabled': isEnabled,
-        'sort_order': sortOrder,
-        'platforms': platforms,
-        if (includeUpdatedAt) 'updated_at': FieldValue.serverTimestamp(),
-      };
+    'title': title.trim(),
+    'description': description.trim(),
+    'is_visible': isVisible,
+    'is_enabled': isEnabled,
+    'sort_order': sortOrder,
+    'platforms': platforms,
+    if (includeUpdatedAt) 'updated_at': FieldValue.serverTimestamp(),
+  };
 
   FeatureItem copyWith({
     String? title,
@@ -66,15 +67,14 @@ class FeatureItem {
     bool? isEnabled,
     int? sortOrder,
     List<String>? platforms,
-  }) =>
-      FeatureItem(
-        id: id,
-        title: title ?? this.title,
-        description: description ?? this.description,
-        isVisible: isVisible ?? this.isVisible,
-        isEnabled: isEnabled ?? this.isEnabled,
-        sortOrder: sortOrder ?? this.sortOrder,
-        platforms: platforms ?? this.platforms,
-        updatedAt: updatedAt,
-      );
+  }) => FeatureItem(
+    id: id,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    isVisible: isVisible ?? this.isVisible,
+    isEnabled: isEnabled ?? this.isEnabled,
+    sortOrder: sortOrder ?? this.sortOrder,
+    platforms: platforms ?? this.platforms,
+    updatedAt: updatedAt,
+  );
 }

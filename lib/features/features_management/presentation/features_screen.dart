@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/dashboard_toast.dart';
 import '../../auth/data/admin_repository.dart';
 import '../data/features_repository.dart';
 import '../domain/feature_item_model.dart';
@@ -49,6 +50,14 @@ class _FeaturesBody extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const DashboardPageHeader(
+                title: 'إدارة الأقسام',
+                eyebrow: 'ميزات التطبيق',
+                subtitle:
+                    'تحكّم بظهور الأقسام وتفعيلها وترتيبها مباشرة من Firebase',
+                icon: Icons.view_list_outlined,
+              ),
+              const SizedBox(height: 14),
               const InfoBanner(
                 text:
                     'الفرق بين «ظاهر للمستخدم» (is_visible) و«يعمل عند الاستخدام» (is_enabled): '
@@ -56,8 +65,7 @@ class _FeaturesBody extends ConsumerWidget {
               ),
               if (!canWrite)
                 const InfoBanner(
-                  text:
-                      'لا تملك صلاحية تعديل الأقسام؛ جميع عمليات الإضافة والتعديل والترتيب والحذف معطّلة.',
+                  text: 'لا تملك صلاحية تعديل الأقسام؛ جميع عمليات الإضافة والتعديل والترتيب والحذف معطّلة.',
                   tone: 'warn',
                 ),
               SectionCard(
@@ -95,10 +103,20 @@ class _FeaturesBody extends ConsumerWidget {
                           index: i,
                           total: items.length,
                           canWrite: canWrite,
-                          onToggleVisible: (value) =>
-                              _toggleVisible(context, ref, admin, items[i], value),
-                          onToggleEnabled: (value) =>
-                              _toggleEnabled(context, ref, admin, items[i], value),
+                          onToggleVisible: (value) => _toggleVisible(
+                            context,
+                            ref,
+                            admin,
+                            items[i],
+                            value,
+                          ),
+                          onToggleEnabled: (value) => _toggleEnabled(
+                            context,
+                            ref,
+                            admin,
+                            items[i],
+                            value,
+                          ),
                           onMove: (newIndex) =>
                               _reorder(context, ref, admin, items, i, newIndex),
                           onDelete: () =>
@@ -126,16 +144,10 @@ class _FeaturesBody extends ConsumerWidget {
     try {
       await action();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(successMessage)));
+      DashboardToast.success(context, successMessage);
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(AppException.friendly(e))),
-        );
+      DashboardToast.error(context, AppException.friendly(e));
     }
   }
 
@@ -364,16 +376,10 @@ class _FeatureRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!isCompact) ...[
-                const SizedBox(width: 8),
-                _buildControls(),
-              ],
+              if (!isCompact) ...[const SizedBox(width: 8), _buildControls()],
             ],
           ),
-          if (isCompact) ...[
-            const SizedBox(height: 10),
-            _buildControls(),
-          ],
+          if (isCompact) ...[const SizedBox(height: 10), _buildControls()],
         ],
       ),
     );
@@ -426,12 +432,17 @@ class _FeatureRow extends StatelessWidget {
         IconButton(
           tooltip: 'تحريك للأسفل',
           icon: const Icon(Icons.arrow_downward, size: 20),
-          onPressed:
-              canWrite && index < total - 1 ? () => onMove(index + 1) : null,
+          onPressed: canWrite && index < total - 1
+              ? () => onMove(index + 1)
+              : null,
         ),
         IconButton(
           tooltip: 'حذف القسم',
-          icon: const Icon(Icons.delete_outline, size: 20, color: AppTheme.danger),
+          icon: const Icon(
+            Icons.delete_outline,
+            size: 20,
+            color: AppTheme.danger,
+          ),
           onPressed: canWrite ? onDelete : null,
         ),
       ],
@@ -464,10 +475,7 @@ class _AddFeatureDialogState extends State<_AddFeatureDialog> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    final platforms = <String>[
-      if (_android) 'android',
-      if (_ios) 'ios',
-    ];
+    final platforms = <String>[if (_android) 'android', if (_ios) 'ios'];
     Navigator.of(context).pop(
       FeatureItem(
         id: '',
@@ -513,7 +521,9 @@ class _AddFeatureDialogState extends State<_AddFeatureDialog> {
                   controller: _descriptionController,
                   textDirection: TextDirection.rtl,
                   maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'الوصف (اختياري)'),
+                  decoration: const InputDecoration(
+                    labelText: 'الوصف (اختياري)',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -534,10 +544,7 @@ class _AddFeatureDialogState extends State<_AddFeatureDialog> {
                 const SizedBox(height: 12),
                 const Text(
                   'المنصات (اختياري: تركهما فارغاً يعني كل المنصات)',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                 ),
                 CheckboxListTile(
                   dense: true,
@@ -564,10 +571,7 @@ class _AddFeatureDialogState extends State<_AddFeatureDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('إلغاء'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('إضافة'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('إضافة')),
       ],
     );
   }

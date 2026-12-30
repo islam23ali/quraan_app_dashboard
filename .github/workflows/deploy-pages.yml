@@ -32,7 +32,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - name: Build Web
-        run: flutter build web --release --base-href "${{ inputs.base_href }}"
+        run: flutter build web --release --no-web-resources-cdn --base-href "${{ inputs.base_href }}"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
